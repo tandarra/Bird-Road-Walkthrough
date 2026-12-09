@@ -6,8 +6,8 @@ An interactive 3D walkthrough of a two-storey house concept plan.
 
 - **Walk** - go inside. Phone: left thumb moves, right thumb looks. Desktop: click, then WASD / arrows and the mouse.
 - **Go to room** - jump into any room.
-- **Dimensions** - room inside sizes, ceiling height, and each window / door width × height and sill height.
-- **Tape measure** - pick two points to measure between them; snaps to wall corners and window edges.
+- **Dimensions** - the plan's dimension strings printed on the floor, room sizes on the floor, ceiling height, and each window / door width × height and sill height.
+- **Tape measure** - tap points to measure each leg; tap the first point again to close the shape and get its area (near-square shapes snap to a rectangle). Snaps to wall corners and window edges.
 
 Concept stage only - not for construction. The geometry is generated from the concept plans; there's no roof,
 stairs or cathedral ceilings, and interior doors are shown as openings.

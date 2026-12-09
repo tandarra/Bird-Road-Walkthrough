@@ -29,6 +29,7 @@
   .lbl.dim { background: rgba(0,0,0,.72); color: #ffd27a; }
   .lbl.win { background: rgba(33,150,243,.85); }
   .lbl.tape { background: #e53935; font-size: 13px; }
+  .lbl.area { background: #f5a623; color: #111; font-size: 14px; }
   .joy { position: fixed; bottom: 90px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); display: none; z-index: 4; pointer-events: none; }
   .joy i { position: absolute; left: 35px; top: 35px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.5); }
   #compass { position: fixed; right: 12px; bottom: 80px; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); z-index: 4; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--acc); }
@@ -54,6 +55,7 @@
   <select id="sRoom"><option value="">Go to room…</option></select>
   <button id="bDims">Dimensions</button>
   <button id="bTape">Tape measure</button>
+  <button id="bDone" style="display:none">Done</button>
   <button id="bClear">Clear</button>
 </div>
 
@@ -150,8 +152,8 @@ function build() {
 
   for (const [name, L] of Object.entries(plan.levels)) {
     const G = groups[name], f = L.floor, top = L.top;
-    levels[name] = { ...L, roomLabels: new THREE.Group(), dimGroup: new THREE.Group() };
-    G.add(levels[name].roomLabels, levels[name].dimGroup);
+    levels[name] = { ...L, roomLabels: new THREE.Group(), dimGroup: new THREE.Group(), planDims: new THREE.Group() };
+    G.add(levels[name].roomLabels, levels[name].dimGroup, levels[name].planDims);
     // deck / patio slab, then the house floor
     const [dx0, dz0, dx1, dz1] = L.deck;
     boxMesh(dx0, dz0, dx1, dz1, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
@@ -191,6 +193,52 @@ function build() {
   // a simple roof plane over the upper floor is left off so the plan reads clearly from above
 }
 
+// ---------- floor-printed dimensions ----------
+const DIM_BLUE = 0x0d47a1;
+function floorText(text, x, z, y, angle, h, group, color = "#0d47a1") {
+  const c = document.createElement("canvas"), ctx = c.getContext("2d");
+  const px = 96; ctx.font = `700 ${px}px system-ui, sans-serif`;
+  const w = Math.ceil(ctx.measureText(text).width) + 24;
+  c.width = w; c.height = px + 24;
+  ctx.font = `700 ${px}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineWidth = 14; ctx.strokeStyle = "rgba(255,255,255,.92)"; ctx.strokeText(text, w / 2, c.height / 2);
+  ctx.fillStyle = color; ctx.fillText(text, w / 2, c.height / 2);
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(h * w / c.height, h), mat);
+  m.rotation.order = "YXZ"; m.rotation.set(-Math.PI / 2, 0, 0); m.rotateZ(angle);
+  m.position.set(x, y, z); m.renderOrder = 6; group.add(m); return m;
+}
+function dimSegments(a, b, y, group, color = DIM_BLUE) {
+  // dimension line with 45-degree ticks and short witness lines, drawn as flat strips on the floor
+  const ax = a[0], az = a[1], bx = b[0], bz = b[1];
+  const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+  const t = 0.1, w = 0.16, segs = [[ax, az, bx, bz]];
+  for (const [px, pz] of [[ax, az], [bx, bz]]) {
+    segs.push([px - (ux + nx) * t, pz - (uz + nz) * t, px + (ux + nx) * t, pz + (uz + nz) * t]);   // tick
+    segs.push([px - nx * w, pz - nz * w, px + nx * w, pz + nz * w]);                                 // witness
+  }
+  const hw = 0.012, pos = [];
+  for (const [x1, z1, x2, z2] of segs) {
+    const l = Math.hypot(x2 - x1, z2 - z1) || 1, px = -(z2 - z1) / l * hw, pz = (x2 - x1) / l * hw;
+    pos.push(x1 + px, y, z1 + pz, x2 + px, y, z2 + pz, x2 - px, y, z2 - pz,
+             x1 + px, y, z1 + pz, x2 - px, y, z2 - pz, x1 - px, y, z1 - pz);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 }));
+  m.renderOrder = 5; group.add(m);
+}
+function buildPlanDims() {
+  for (const [name, L] of Object.entries(plan.levels)) {
+    const G = levels[name].planDims, y = L.floor + 0.012;
+    (L.dims || []).forEach(d => {
+      dimSegments(d.a, d.b, y, G);
+      floorText(d.text, d.t[0], d.t[1], y + 0.002, d.vertical ? Math.PI / 2 : 0, 0.26, G);
+    });
+    G.visible = false;
+  }
+}
+
 // ---------- room lookup ----------
 function inPoly(x, z, poly) {
   let ins = false;
@@ -222,13 +270,19 @@ function dimLine(a, b, text, group) {
   label(text, "dim", a.clone().add(b).multiplyScalar(0.5), group);
 }
 function showRoomDims(r) {
-  const L = levels[r.level], f = plan.levels[r.level].floor, G = L.dimGroup;
-  const [x0, z0, x1, z1] = r.bbox, y = f + 1.2, inset = 0.25;
-  dimLine(new THREE.Vector3(x0, y, z0 + inset), new THREE.Vector3(x1, y, z0 + inset), fmt(x1 - x0), G);
-  dimLine(new THREE.Vector3(x0 + inset, y, z0), new THREE.Vector3(x0 + inset, y, z1), fmt(z1 - z0), G);
+  const L = levels[r.level], f = plan.levels[r.level].floor, G = L.dimGroup, y = f + 0.016;
+  const [x0, z0, x1, z1] = r.bbox, ins = 0.4, col = 0xc62828, ccol = "#c62828";
+  // inside sizes printed on the floor, wall to wall
+  dimSegments([x0, z0 + ins], [x1, z0 + ins], y, G, col);
+  floorText(fmt(x1 - x0), (x0 + x1) / 2, z0 + ins + 0.24, y + 0.002, 0, 0.32, G, ccol);
+  dimSegments([x0 + ins, z0], [x0 + ins, z1], y, G, col);
+  floorText(fmt(z1 - z0), x0 + ins + 0.24, (z0 + z1) / 2, y + 0.002, Math.PI / 2, 0.32, G, ccol);
+  floorText(`${r.name} · ${r.area.toFixed(1)} m²`, (x0 + x1) / 2, (z0 + z1) / 2, y + 0.002, 0, 0.28, G, "#333");
   // ceiling height
-  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  dimLine(new THREE.Vector3(x1 - inset, f, z1 - inset), new THREE.Vector3(x1 - inset, plan.levels[r.level].top, z1 - inset), fmt(plan.levels[r.level].top - f), G);
+  const top = plan.levels[r.level].top;
+  const hg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1 - ins, f, z1 - ins), new THREE.Vector3(x1 - ins, top, z1 - ins)]);
+  const hl = new THREE.Line(hg, M.dim); hl.renderOrder = 10; G.add(hl);
+  label("Ceiling " + fmt(top - f), "dim", new THREE.Vector3(x1 - ins, (f + top) / 2, z1 - ins), G);
   // openings touching this room
   let k = 0;
   plan.levels[r.level].openings.forEach(o => {
@@ -248,7 +302,16 @@ function updateCard(r) {
     Inside sizes in mm, east-west × north-south<br>Window labels: width × height</div>`;
   card.style.display = "block";
 }
+function syncPlanDims() {
+  if (!levels.upper) return;
+  const lv = document.getElementById("sLevel").value, cur = currentLevel();
+  for (const name of ["upper", "lower"]) {
+    const show = dimsOn && (mode === "walk" ? name === cur : (lv === "both" ? name === "upper" : lv === name));
+    levels[name].planDims.visible = show;
+  }
+}
 function refreshDims(force = false) {
+  syncPlanDims();
   const lvl = currentLevel();
   if (mode === "walk") {
     const r = roomAt(camera.position.x, camera.position.z, lvl);
@@ -266,14 +329,14 @@ function refreshDims(force = false) {
         L.rooms.forEach(r => label(`${fmt(r.width)} × ${fmt(r.depth)} · ${r.area.toFixed(1)} m²`, "dim",
           new THREE.Vector3(r.centre[0], L.floor + 1.5, r.centre[1]), levels[name].dimGroup));
       }
-      card.innerHTML = "<h3>Dimensions on</h3><div class='sub'>Room sizes are shown on every room.<br>Walk into a room to see its wall lengths, ceiling height and window sizes.</div>";
+      card.innerHTML = "<h3>Dimensions on</h3><div class='sub'>Blue: the plan's dimension strings, printed on the floor.<br>Walk into a room for its inside sizes (red), ceiling height and window sizes.</div>";
       card.style.display = "block";
     } else card.style.display = "none";
   }
 }
 
 // ---------- tape measure ----------
-let tapeOn = false, tapeA = null, tapeMarkers = new THREE.Group(), tapeList = [];
+let tapeOn = false, tapeMarkers = new THREE.Group(), tapeList = [];
 scene.add(tapeMarkers);
 const ray = new THREE.Raycaster();
 function pick(ndc) {
@@ -290,22 +353,88 @@ function marker(p, color) {
   const s = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 12), new THREE.MeshBasicMaterial({ color, depthTest: false }));
   s.position.copy(p); s.renderOrder = 11; tapeMarkers.add(s);
 }
+let chain = [];   // points of the measurement in progress
+function segLabel(a, b) {
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), M.tape); line.renderOrder = 10; tapeMarkers.add(line);
+  label(fmt(a.distanceTo(b)), "tape", a.clone().add(b).multiplyScalar(0.5), tapeMarkers);
+}
+function planeBasis(pts) {
+  // Newell normal, then u along the first edge and v across it in the same plane
+  const n = new THREE.Vector3();
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    n.x += (a.y - b.y) * (a.z + b.z); n.y += (a.z - b.z) * (a.x + b.x); n.z += (a.x - b.x) * (a.y + b.y);
+  }
+  if (n.lengthSq() < 1e-9) n.set(0, 1, 0);
+  n.normalize();
+  const u = pts[1].clone().sub(pts[0]); u.sub(n.clone().multiplyScalar(u.dot(n))).normalize();
+  const v = new THREE.Vector3().crossVectors(n, u).normalize();
+  return { n, u, v, o: pts[0].clone() };
+}
+function closeShape() {
+  const pts = chain.slice(); chain = [];
+  const B = planeBasis(pts);
+  let st = pts.map(p => { const d = p.clone().sub(B.o); return [d.dot(B.u), d.dot(B.v)]; });
+  // near-square corners? snap to an exact rectangle
+  let rect = false;
+  if (st.length === 4) {
+    rect = st.every((p, i) => {
+      const a = st[(i + 3) % 4], c = st[(i + 1) % 4];
+      const v1 = [a[0] - p[0], a[1] - p[1]], v2 = [c[0] - p[0], c[1] - p[1]];
+      const cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2) || 1);
+      return Math.abs(cos) < 0.21;   // within ~12 degrees of square
+    });
+    if (rect) {
+      const s0 = Math.min(...st.map(p => p[0])), s1 = Math.max(...st.map(p => p[0]));
+      const t0 = Math.min(...st.map(p => p[1])), t1 = Math.max(...st.map(p => p[1]));
+      st = [[s0, t0], [s1, t0], [s1, t1], [s0, t1]];
+    }
+  }
+  let area = 0;
+  for (let i = 0; i < st.length; i++) { const [x1, y1] = st[i], [x2, y2] = st[(i + 1) % st.length]; area += x1 * y2 - x2 * y1; }
+  area = Math.abs(area) / 2;
+  const to3 = ([a, b]) => B.o.clone().add(B.u.clone().multiplyScalar(a)).add(B.v.clone().multiplyScalar(b)).add(B.n.clone().multiplyScalar(0.01));
+  const P3 = st.map(to3);
+  // filled box + outline
+  const shape = new THREE.Shape(st.map(([a, b]) => new THREE.Vector2(a, b)));
+  const geo = new THREE.ShapeGeometry(shape);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const v = to3([pos.getX(i), pos.getY(i)]); pos.setXYZ(i, v.x, v.y, v.z); }
+  const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xf5a623, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+  fill.renderOrder = 9; tapeMarkers.add(fill);
+  const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(P3), new THREE.LineBasicMaterial({ color: 0xf57c00, depthTest: false }));
+  outline.renderOrder = 10; tapeMarkers.add(outline);
+  if (rect) for (let i = 0; i < 4; i++) label(fmt(P3[i].distanceTo(P3[(i + 1) % 4])), "tape", P3[i].clone().add(P3[(i + 1) % 4]).multiplyScalar(0.5), tapeMarkers);
+  const c = P3.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / P3.length);
+  const sizes = rect ? ` · ${fmt(P3[0].distanceTo(P3[1]))} × ${fmt(P3[1].distanceTo(P3[2]))}` : "";
+  label(`${area.toFixed(2)} m²${sizes}`, "area", c, tapeMarkers);
+  tapeList.push({ area, rect, w: rect ? P3[0].distanceTo(P3[1]) : 0, h: rect ? P3[1].distanceTo(P3[2]) : 0 });
+}
 function tapeClick(ndc) {
   const h = pick(ndc); if (!h) return;
-  marker(h.p, h.snapped ? 0x00e676 : 0xe53935);
-  if (!tapeA) { tapeA = h.p; return; }
-  const a = tapeA, b = h.p; tapeA = null;
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), M.tape); line.renderOrder = 10; tapeMarkers.add(line);
-  const d = a.distanceTo(b), dh = Math.hypot(b.x - a.x, b.z - a.z), dv = Math.abs(b.y - a.y);
-  label(fmt(d) + " mm", "tape", a.clone().add(b).multiplyScalar(0.5), tapeMarkers);
-  tapeList.push({ d, dh, dv });
+  const p = h.p;
+  if (chain.length >= 3 && p.distanceTo(chain[0]) < 0.3) {          // back on the first point: close the shape
+    segLabel(chain[chain.length - 1], chain[0]); closeShape(); renderTapeList(); return;
+  }
+  if (chain.length && p.distanceTo(chain[chain.length - 1]) < 0.05) { endChain(); return; }   // tapped the last point again
+  marker(p, h.snapped ? 0x00e676 : 0xe53935);
+  if (chain.length) {
+    const a = chain[chain.length - 1];
+    segLabel(a, p);
+    tapeList.push({ d: a.distanceTo(p), dh: Math.hypot(p.x - a.x, p.z - a.z), dv: Math.abs(p.y - a.y) });
+  }
+  chain.push(p);
   renderTapeList();
 }
+function endChain() { chain = []; renderTapeList(); }
 function renderTapeList() {
   measuresEl.style.display = tapeOn || tapeList.length ? "block" : "none";
-  const head = tapeOn ? `<div class="sub">${tapeA ? "Pick the second point" : (mode === "walk" && !isTouch ? "Aim the cross and click two points" : "Tap two points")} · green dot = snapped to a corner</div>` : "";
-  measuresEl.innerHTML = head + tapeList.map((t, i) =>
-    `<div>${i + 1}. <b>${fmt(t.d)} mm</b> <span class="sub">(across ${fmt(t.dh)}, up ${fmt(t.dv)})</span></div>`).join("");
+  document.getElementById("bDone").style.display = tapeOn && chain.length ? "inline-block" : "none";
+  const how = mode === "walk" && !isTouch ? "Aim the cross and click" : "Tap";
+  const head = tapeOn ? `<div class="sub">${chain.length === 0 ? how + " a start point" : chain.length < 3 ? how + " the next point · Done to finish" : how + " the next point, or the first point to close the area"} · green dot = snapped to a corner</div>` : "";
+  measuresEl.innerHTML = head + tapeList.map((t, i) => t.area !== undefined
+    ? `<div>${i + 1}. <b>${t.area.toFixed(2)} m²</b> <span class="sub">${t.rect ? `(${fmt(t.w)} × ${fmt(t.h)})` : "(area)"}</span></div>`
+    : `<div>${i + 1}. <b>${fmt(t.d)} mm</b> <span class="sub">(across ${fmt(t.dh)}, up ${fmt(t.dv)})</span></div>`).join("");
 }
 
 // ---------- modes / movement ----------
@@ -323,7 +452,7 @@ function setWalk(x, z, lvl, faceYaw) {
   mode = "walk"; orbit.enabled = false; document.getElementById("bMode").textContent = "Overview";
   const L = plan.levels[lvl];
   camera.position.set(x, L.floor + EYE, z);
-  yaw = faceYaw ?? yaw; pitch = 0; applyLook();
+  yaw = faceYaw ?? yaw; pitch = dimsOn ? -0.45 : 0; applyLook();
   document.getElementById("cross").style.display = tapeOn && !isTouch ? "block" : "none";
   if (isTouch) document.getElementById("joyL").style.display = "block";
   showLevel(lvl);
@@ -428,16 +557,21 @@ renderer.domElement.addEventListener("touchend", e => {
 }, { passive: true });
 
 // ---------- UI ----------
-function toggleDims() { dimsOn = !dimsOn; document.getElementById("bDims").classList.toggle("on", dimsOn); refreshDims(true); }
+function toggleDims() {
+  dimsOn = !dimsOn; document.getElementById("bDims").classList.toggle("on", dimsOn);
+  if (dimsOn && mode === "walk" && pitch > -0.35) { pitch = -0.45; applyLook(); }   // look down at the floor dimensions
+  refreshDims(true);
+}
 function toggleTape() {
-  tapeOn = !tapeOn; tapeA = null; document.getElementById("bTape").classList.toggle("on", tapeOn);
+  tapeOn = !tapeOn; chain = []; document.getElementById("bTape").classList.toggle("on", tapeOn);
   orbit.enabled = mode === "orbit";
   document.getElementById("cross").style.display = tapeOn && mode === "walk" && !isTouch ? "block" : "none";
   renderTapeList();
 }
 document.getElementById("bDims").onclick = toggleDims;
 document.getElementById("bTape").onclick = toggleTape;
-document.getElementById("bClear").onclick = () => { tapeMarkers.clear(); tapeList = []; tapeA = null; renderTapeList(); };
+document.getElementById("bClear").onclick = () => { tapeMarkers.clear(); tapeList = []; chain = []; renderTapeList(); };
+document.getElementById("bDone").onclick = endChain;
 document.getElementById("sLevel").onchange = e => { showLevel(e.target.value); refreshDims(true); };
 document.getElementById("sRoom").onchange = e => {
   if (!e.target.value) return;
@@ -476,9 +610,10 @@ function loop() {
 }
 
 fetch("plan.json").then(r => r.json()).then(j => {
-  plan = j; build(); setOrbit(); showLevel("both");
+  plan = j; build(); buildPlanDims(); setOrbit(); showLevel("both");
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside</span>";
   setTimeout(() => hint.style.display = "none", 3500);
+  window.__wt = { THREE, camera, tapeClick, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
   loop();
 }).catch(err => { hint.textContent = "Couldn't load plan.json - " + err; });
 </script>
