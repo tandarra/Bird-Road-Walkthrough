@@ -8,7 +8,8 @@
   :root { --bg: rgba(20,24,28,.86); --fg: #f2f4f5; --acc: #f5a623; --muted: #9aa5ad; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8dc; font: 14px/1.35 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fg); }
   #app { position: fixed; inset: 0; touch-action: none; }
-  .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: 98vw; z-index: 5; }
+  .bar { position: fixed; left: 6px; right: 6px; bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; z-index: 5; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
   .bar button, .bar select { background: var(--bg); color: var(--fg); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 9px 12px; font: inherit; cursor: pointer; }
   .bar button.on { background: var(--acc); color: #111; border-color: var(--acc); font-weight: 600; }
   .bar select { max-width: 46vw; }
@@ -33,6 +34,30 @@
   .joy { position: fixed; bottom: 90px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); display: none; z-index: 4; pointer-events: none; }
   .joy i { position: absolute; left: 35px; top: 35px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.5); }
   #compass { position: fixed; right: 12px; bottom: 80px; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); z-index: 4; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--acc); }
+  #fit { position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); width: min(330px, 46vw); max-height: 62vh; display: none; flex-direction: column; background: var(--bg); border-radius: 12px; z-index: 6; overflow: hidden; }
+  #fit .top { padding: 8px 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.1); }
+  #fit input[type=search] { flex: 1; min-width: 90px; background: #0007; color: var(--fg); border: 1px solid #fff3; border-radius: 8px; padding: 5px 8px; font: inherit; }
+  #fit .cats { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px; max-height: 22vh; overflow: auto; border-bottom: 1px solid rgba(255,255,255,.1); }
+  #fit .chip { font-size: 12px; padding: 3px 7px; border-radius: 12px; background: #fff1; cursor: pointer; user-select: none; white-space: nowrap; }
+  #fit .chip.off { opacity: .38; text-decoration: line-through; }
+  #fit .chip i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+  #fit .list { overflow: auto; padding: 4px 0; }
+  #fit .row { padding: 6px 10px; cursor: pointer; font-size: 13px; border-left: 3px solid transparent; }
+  #fit .row:hover { background: #fff1; }
+  #fit .row.sel { background: rgba(245,166,35,.22); border-left-color: var(--acc); }
+  #fit .row small { color: var(--muted); display: block; }
+  #fit button, #fcard button { background: #fff2; color: var(--fg); border: 0; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+  #fit button.on { background: var(--acc); color: #111; }
+  #fcard { position: fixed; left: 10px; bottom: 70px; max-width: min(420px, 92vw); max-height: 42vh; overflow: auto; background: var(--bg); border-radius: 12px; padding: 10px 12px; z-index: 6; display: none; font-size: 13px; }
+  #fcard h3 { margin: 0 0 4px; font-size: 15px; }
+  #fcard .k { color: var(--muted); }
+  #fcard .acts { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  #fcard textarea { width: 100%; height: 90px; margin-top: 6px; background: #0007; color: var(--fg); border-radius: 6px; font: 11px monospace; }
+  @media (max-width: 640px) {
+    #fit { left: 8px; right: 8px; width: auto; max-height: 40vh; }
+    #fit .cats { max-height: 12vh; }
+    #fcard { left: 8px; right: 8px; max-width: none; max-height: 34vh; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -48,6 +73,8 @@
 <div id="measures"></div>
 <div id="compass">N</div>
 <div class="joy" id="joyL"><i></i></div>
+<div id="fit"></div>
+<div id="fcard"></div>
 <div id="hint">Loading the plans…</div>
 <div class="bar">
   <button id="bMode">Walk</button>
@@ -55,6 +82,7 @@
   <select id="sRoom"><option value="">Go to room…</option></select>
   <button id="bDims">Dimensions</button>
   <button id="bTape">Tape measure</button>
+  <button id="bFit" style="display:none">Fittings</button>
   <button id="bDone" style="display:none">Done</button>
   <button id="bClear">Clear</button>
 </div>
@@ -507,16 +535,16 @@ function move(dt) {
 }
 
 // keyboard + mouse (desktop)
-addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); });
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); });
 addEventListener("keyup", e => { keys[e.code] = false; });
 renderer.domElement.addEventListener("click", e => {
   if (isTouch) return;
   if (mode === "walk") {
     if (!locked) { renderer.domElement.requestPointerLock(); return; }
-    if (tapeOn) tapeClick(new THREE.Vector2(0, 0));
+    if (tapeOn) tapeClick(new THREE.Vector2(0, 0)); else fitTap(new THREE.Vector2(0, 0));
   } else if (tapeOn) {
     tapeClick(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
-  }
+  } else fitTap(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
 });
 document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === renderer.domElement; hint.style.display = "none"; });
 addEventListener("mousemove", e => {
@@ -559,8 +587,10 @@ renderer.domElement.addEventListener("touchend", e => {
   for (const t of e.changedTouches) {
     if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; joyEl.firstElementChild.style.transform = ""; }
     if (t.identifier === look.id) {
-      if (!look.moved && performance.now() - look.t < 350 && tapeOn)
-        tapeClick(new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -(t.clientY / innerHeight) * 2 + 1));
+      if (!look.moved && performance.now() - look.t < 350) {
+        const ndc = new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -(t.clientY / innerHeight) * 2 + 1);
+        if (tapeOn) tapeClick(ndc); else fitTap(ndc);
+      }
       look.id = null;
     }
   }
@@ -600,6 +630,187 @@ document.getElementById("bMode").onclick = () => {
   hint.style.display = "block"; setTimeout(() => { if (isTouch) hint.style.display = "none"; }, 3500);
 };
 
+
+// ---------- fittings: the master fixtures schedule (data/items.csv + data/positions.csv) ----------
+const CAT_COL = {
+  "Lighting": 0xffc107, "Switches and power": 0xe53935, "Data and AV": 0x8e24aa, "Safety and security": 0xd81b60,
+  "Heating and ventilation": 0xff7043, "Sanitaryware": 0x1e88e5, "Tapware": 0x00acc1, "Bathroom accessories": 0x26a69a,
+  "Laundry": 0x5c6bc0, "Kitchen appliances": 0x6d4c41, "Cabinetry and joinery": 0xa1887f, "Door hardware": 0x546e7a,
+  "Window furnishings": 0x9ccc65, "Stairs and balustrades": 0x78909c, "Exterior": 0x43a047, "Plant and services": 0x3949ab,
+  "Windows and doors": 0x90caf9, "Building envelope": 0x8d6e63, "Site": 0x7cb342, "Furniture": 0xbcaaa4 };
+const fitEl = document.getElementById("fit"), fcard = document.getElementById("fcard");
+let fit = null, fitOn = false, fitList = true, roomOnly = false, query = "", selId = null, selUnit = null, moving = false;
+const catOn = {}, itemsById = {}, unitsById = {}, fitGroups = { upper: new THREE.Group(), lower: new THREE.Group() };
+let fitMeshes = [], roomGlow = null, pulse = 0, moved = {};
+groups.upper.add(fitGroups.upper); groups.lower.add(fitGroups.lower);
+const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+try { moved = JSON.parse(localStorage.getItem("wt-moved") || "{}"); } catch (e) { moved = {}; }
+const selMat = new THREE.MeshStandardMaterial({ color: 0xffab00, emissive: 0xff6d00, emissiveIntensity: .9 });
+const catMats = {};
+function catMat(c) { return catMats[c] ||= new THREE.MeshStandardMaterial({ color: CAT_COL[c] ?? 0x9e9e9e, roughness: .5 }); }
+
+function sizeOf(it) {   // "W x D x H" in mm -> metres, for floor-standing things
+  const m = (it.size_mm || "").match(/(\d{3,4})\s*W?\s*x\s*(\d{2,4})\s*D?(?:\s*x\s*(\d{3,4}))?/i);
+  if (!m) return [0.45, 0.45, 0.6];
+  return [Math.min(+m[1], 3000) / 1000, Math.min(+m[2], 1200) / 1000, Math.min(+(m[3] || 850), 2400) / 1000];
+}
+function markerFor(it, u) {
+  const L = plan.levels[u.level], ceil = L.top - L.floor, h = u.h / 1000;
+  let g, y;
+  const d = it.description.toLowerCase();
+  if (u.h === 0) { const [w, dp, ht] = sizeOf(it); g = new THREE.BoxGeometry(w, ht, dp); y = L.floor + ht / 2; }
+  else if (/pendant/.test(d)) { g = new THREE.SphereGeometry(0.12, 16, 12); y = L.floor + h; }
+  else if (h >= ceil - 0.12) { g = new THREE.CylinderGeometry(0.075, 0.075, 0.025, 20); y = L.floor + h - 0.0125; }
+  else { g = new THREE.BoxGeometry(0.11, 0.11, 0.045); y = L.floor + h; }
+  const m = new THREE.Mesh(g, catMat(it.category));
+  m.position.set(u.x, y, u.y); m.rotation.y = -u.rot * Math.PI / 180;
+  m.userData = { id: it.item_id, n: u.n, unit: u, base: catMat(it.category) };
+  m.castShadow = false;
+  return m;
+}
+function buildFittings() {
+  fit.items.forEach(it => { itemsById[it.item_id] = it; unitsById[it.item_id] = []; catOn[it.category] = true; });
+  fit.positions.forEach(u => {
+    const k = u.id + "#" + u.n; if (moved[k]) Object.assign(u, moved[k]);
+    if (!itemsById[u.id]) return;
+    unitsById[u.id].push(u);
+    const m = markerFor(itemsById[u.id], u); fitGroups[u.level].add(m); fitMeshes.push(m); u.mesh = m;
+  });
+  document.getElementById("bFit").style.display = "inline-block";
+  renderFitPanel(); syncFitVis();
+}
+function roomNow() {
+  if (mode !== "walk" || !fit) return null;
+  const lvl = currentLevel(), x = camera.position.x, z = camera.position.z;
+  return Object.entries(fit.rooms).find(([id, r]) => r.level === lvl && inPoly(x, z, r.poly))?.[0] || null;
+}
+function visibleItem(it) {
+  if (!catOn[it.category]) return false;
+  if (roomOnly) { const r = roomNow(); if (r && it.room_id !== r) return false; }
+  if (query) { const q = query.toLowerCase(); const rn = fit.rooms[it.room_id]?.name || "whole house";
+    if (!(it.description + " " + it.item_id + " " + rn + " " + it.category + " " + it.installed_by).toLowerCase().includes(q)) return false; }
+  return true;
+}
+function syncFitVis() {
+  fitGroups.upper.visible = fitGroups.lower.visible = fitOn;
+  fitMeshes.forEach(m => { m.visible = fitOn && (visibleItem(itemsById[m.userData.id]) || m.userData.id === selId); });
+}
+function renderFitPanel() {
+  if (!fit) return;
+  const counts = {}; fit.items.forEach(it => counts[it.category] = (counts[it.category] || 0) + 1);
+  const cats = Object.keys(counts).sort();
+  const list = fit.items.filter(visibleItem);
+  fitEl.innerHTML = `<div class="top"><b>Fittings</b> <span class="sub">${list.length} of ${fit.items.length}</span>
+    <button id="fAll">All</button><button id="fNone">None</button>
+    <button id="fRoom" class="${roomOnly ? "on" : ""}" title="Walk mode: only the room you're in">This room</button>
+    <button id="fHide">${fitList ? "Hide list" : "Show list"}</button>
+    ${Object.keys(moved).length ? `<button id="fCopy" class="on">Copy moved (${Object.keys(moved).length})</button>` : ""}
+    <input type="search" id="fq" placeholder="Search: tap, toilet, plumber…" value="${esc(query)}"></div>` +
+    (fitList ? `<div class="cats">${cats.map(c => `<span class="chip ${catOn[c] ? "" : "off"}" data-c="${esc(c)}"><i style="background:#${(CAT_COL[c] ?? 0x9e9e9e).toString(16).padStart(6, "0")}"></i>${esc(c)} ${counts[c]}</span>`).join("")}</div>
+    <div class="list">${list.map(it => {
+      const rn = fit.rooms[it.room_id]?.name || "Whole house / exterior", n = unitsById[it.item_id].length;
+      return `<div class="row ${it.item_id === selId ? "sel" : ""}" data-id="${it.item_id}">${esc(it.description)} <b>× ${esc(it.qty || 1)}</b> ${esc(it.unit !== "each" ? it.unit : "")}
+        <small>${esc(rn)} · ${esc(it.category)} · ${n ? n + " placed" : "room only"}</small></div>`; }).join("")}</div>` : "");
+  fitEl.querySelectorAll(".chip").forEach(el => el.onclick = () => { catOn[el.dataset.c] = !catOn[el.dataset.c]; renderFitPanel(); syncFitVis(); });
+  fitEl.querySelectorAll(".row").forEach(el => el.onclick = () => selectItem(el.dataset.id, null, true));
+  fitEl.querySelector("#fAll").onclick = () => { cats.forEach(c => catOn[c] = true); renderFitPanel(); syncFitVis(); };
+  fitEl.querySelector("#fNone").onclick = () => { cats.forEach(c => catOn[c] = false); renderFitPanel(); syncFitVis(); };
+  fitEl.querySelector("#fRoom").onclick = () => { roomOnly = !roomOnly; renderFitPanel(); syncFitVis(); };
+  fitEl.querySelector("#fHide").onclick = () => { fitList = !fitList; renderFitPanel(); };
+  const cp = fitEl.querySelector("#fCopy"); if (cp) cp.onclick = copyMoved;
+  const q = fitEl.querySelector("#fq");
+  q.oninput = () => { query = q.value; const pos = q.selectionStart; renderFitPanel(); syncFitVis();
+    const q2 = fitEl.querySelector("#fq"); q2.focus(); q2.setSelectionRange(pos, pos); };
+  q.onkeydown = e => e.stopPropagation();
+}
+function glowRoom(rid) {
+  if (roomGlow) { roomGlow.parent?.remove(roomGlow); roomGlow = null; }
+  const r = fit.rooms[rid]; if (!r) return;
+  const f = plan.levels[r.level].floor;
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shapeFrom(r.poly)), new THREE.MeshBasicMaterial({ color: 0xffab00, transparent: true, opacity: .4, depthWrite: false, side: THREE.DoubleSide }));
+  mesh.rotation.x = -Math.PI / 2; mesh.position.y = f + 0.03; mesh.renderOrder = 8;
+  groups[r.level].add(mesh); roomGlow = mesh;
+}
+function selectItem(id, unit, fly) {
+  const prev = selId; selId = id; selUnit = unit; moving = false;
+  fitMeshes.forEach(m => { m.material = m.userData.id === id ? selMat : m.userData.base; m.scale.setScalar(1); });
+  const it = itemsById[id]; if (!it) { fcard.style.display = "none"; return; }
+  glowRoom(it.room_id);
+  if (innerWidth < 640 && fitList) { fitList = false; renderFitPanel(); }
+  renderCard(); if (prev !== id) renderFitPanel(); syncFitVis();
+  if (fly) goTo(id);
+}
+function renderCard(extra = "") {
+  const it = itemsById[selId]; if (!it) { fcard.style.display = "none"; return; }
+  const rn = fit.rooms[it.room_id]?.name || "Whole house / exterior";
+  const units = unitsById[selId], u = selUnit;
+  const row = (k, v) => v ? `<div><span class="k">${k}:</span> ${esc(v)}</div>` : "";
+  fcard.innerHTML = `<h3>${esc(it.description)}</h3>
+    <div class="sub">${esc(it.item_id)} · ${esc(rn)} · ${esc(it.category)}${u ? ` · unit ${u.n} of ${units.length}` : ""}</div>
+    ${row("Qty", (it.qty || "1") + " " + it.unit)}${row("Size (mm)", it.size_mm)}${row("Mount height (mm)", it.mount_height_mm)}
+    ${row("Spec", it.spec)}${row("Supplied by", it.supplied_by)}${row("Installed by", it.installed_by)}${row("Status", it.status)}${row("Notes", it.notes)}
+    ${u ? `<div class="k">${u.auto && !moved[selId + "#" + u.n] ? "Position: placed automatically - move it to the real spot" : "Position: placed by hand"}</div>` : units.length ? "" : `<div class="k">No position yet - its room is highlighted</div>`}
+    <div class="acts"><button id="cGo">Go there</button>${u ? `<button id="cMove" class="${moving ? "on" : ""}">${moving ? "Tap the new spot…" : "Move this one"}</button>` : units.length ? `<span class="k">Tap a marker to move it</span>` : ""}<button id="cClose">Close</button></div>${extra}`;
+  fcard.style.display = "block";
+  fcard.style.bottom = (document.querySelector(".bar").offsetHeight + 18) + "px";   // always above the button bar
+  fcard.querySelector("#cGo").onclick = () => goTo(selId);
+  fcard.querySelector("#cClose").onclick = () => { selId = null; selUnit = null; moving = false; fcard.style.display = "none"; fitMeshes.forEach(m => { m.material = m.userData.base; m.scale.setScalar(1); }); glowRoom(null); renderFitPanel(); syncFitVis(); };
+  const mv = fcard.querySelector("#cMove"); if (mv) mv.onclick = () => { moving = !moving; renderCard(); };
+}
+function goTo(id) {
+  const it = itemsById[id], units = unitsById[id];
+  let level, x, z, y;
+  if (units.length) {
+    const us = units.filter(u => u.level === units[0].level); level = us[0].level;
+    x = us.reduce((a, u) => a + u.x, 0) / us.length; z = us.reduce((a, u) => a + u.y, 0) / us.length;
+    y = plan.levels[level].floor + 1;
+  } else if (fit.rooms[it.room_id]) {
+    const r = fit.rooms[it.room_id]; level = r.level;
+    x = r.poly.reduce((a, p) => a + p[0], 0) / r.poly.length; z = r.poly.reduce((a, p) => a + p[1], 0) / r.poly.length;
+    y = plan.levels[level].floor + 1;
+  } else return;
+  if (mode === "walk") { setWalk(x, z + 1.5, level, 0); pitch = 0.15; applyLook(); }
+  else { showLevel(level); orbit.target.set(x, y, z); camera.position.set(x + 3, y + 7, z + 6); orbit.update(); }
+}
+function fitTap(ndc) {
+  if (!fitOn) return false;
+  if (moving && selUnit) {
+    const h = pick(ndc); if (!h) return true;
+    const p = h.p, lvl = p.y > (plan.levels.lower.top + plan.levels.upper.floor) / 2 - 0.05 ? "upper" : "lower";
+    const f = plan.levels[lvl].floor, u = selUnit;
+    Object.assign(u, { level: lvl, x: +p.x.toFixed(2), y: +p.z.toFixed(2), h: Math.max(0, Math.round((p.y - f) * 1000)) });
+    if (u.h < 60) u.h = 0;
+    moved[u.id + "#" + u.n] = { level: u.level, x: u.x, y: u.y, h: u.h, rot: u.rot };
+    try { localStorage.setItem("wt-moved", JSON.stringify(moved)); } catch (e) {}
+    fitGroups[u.mesh.parent === fitGroups.upper ? "upper" : "lower"].remove(u.mesh);
+    const nm = markerFor(itemsById[u.id], u); nm.material = selMat; fitGroups[lvl].add(nm);
+    fitMeshes[fitMeshes.indexOf(u.mesh)] = nm; u.mesh = nm;
+    moving = false; renderCard(); renderFitPanel(); return true;
+  }
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(fitMeshes.filter(isShown), false)[0];
+  if (hit) { selectItem(hit.object.userData.id, hit.object.userData.unit, false); return true; }
+  return false;
+}
+function copyMoved() {
+  const date = new Date().toISOString().slice(0, 10);
+  const txt = "item_id,n,level,x,y,height_mm,rotation_deg,notes\n" + Object.entries(moved).map(([k, v]) => {
+    const [id, n] = k.split("#"); return `${id},${n},${v.level},${v.x.toFixed(2)},${v.y.toFixed(2)},${v.h},${Math.round(v.rot || 0)},placed by hand ${date}`; }).join("\n");
+  const done = ok => renderCard(`<div class="k" style="margin-top:6px">${ok ? "Copied - paste it to Claude to save into the project." : "Copy this and paste it to Claude:"}</div>${ok ? "" : `<textarea readonly>${esc(txt)}</textarea>`}`);
+  if (!selId) { selId = Object.keys(moved)[0].split("#")[0]; }
+  (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => done(true), () => done(false));
+}
+function toggleFit() {
+  fitOn = !fitOn; document.getElementById("bFit").classList.toggle("on", fitOn);
+  fitEl.style.display = fitOn ? "flex" : "none";
+  if (!fitOn) { fcard.style.display = "none"; glowRoom(null); } else if (selId) { renderCard(); glowRoom(itemsById[selId].room_id); }
+  measuresEl.style.right = fitOn ? "auto" : "10px"; measuresEl.style.left = fitOn ? "10px" : "auto";
+  syncFitVis();
+}
+document.getElementById("bFit").onclick = toggleFit;
+let lastFitRoom = null;
+setInterval(() => { if (fitOn && roomOnly) { const r = roomNow(); if (r !== lastFitRoom) { lastFitRoom = r; renderFitPanel(); syncFitVis(); } } }, 500);
+
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
@@ -613,6 +824,7 @@ function loop() {
   const c = document.getElementById("compass");
   const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
   c.style.transform = `rotate(${ang}rad)`;
+  if (fcard.style.display === "block") fcard.style.bottom = (document.querySelector(".bar").offsetHeight + 18) + "px";
   // CSS2D labels ignore hidden parents, so mirror their parents' visibility
   scene.traverse(o => { if (o.isCSS2DObject) o.visible = isShown(o.parent); });
   renderer.render(scene, camera); labelRenderer.render(scene, camera);
@@ -623,7 +835,8 @@ fetch("plan.json").then(r => r.json()).then(j => {
   plan = j; build(); buildPlanDims(); setOrbit(); showLevel("both");
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside</span>";
   setTimeout(() => hint.style.display = "none", 3500);
-  window.__wt = { THREE, camera, tapeClick, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
+  fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
+  window.__wt = { THREE, camera, tapeClick, fitTap, toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
   loop();
 }).catch(err => { hint.textContent = "Couldn't load plan.json - " + err; });
 </script>
