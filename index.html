@@ -92,6 +92,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(-18, 30, -22);   // NZ: sun to the north
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;   // no striping on thin floor layers
 Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25 });
 scene.add(sun);
 
@@ -112,6 +113,10 @@ const M = {
   dim: new THREE.LineBasicMaterial({ color: 0xffb300, depthTest: false }),
 };
 
+// pale, clearly different floor colours (blue and red dimension lines stay readable on all of them)
+const ROOM_COLOURS = [0xf2d58c, 0xa8d8b4, 0xaecbef, 0xefb3c6, 0xcdbcea, 0xa9e0da, 0xf2c39b,
+                      0xd3e59d, 0xe6bfe9, 0x9fd0e3, 0xf6df9f, 0xbcd6b4, 0xe8bba8, 0xb7c4ee];
+const ROOM_MATS = ROOM_COLOURS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .85, polygonOffset: true, polygonOffsetFactor: -1 }));
 let plan, levels = {}, solids = [], pickables = [], snapPoints = [];
 const groups = { upper: new THREE.Group(), lower: new THREE.Group() };
 scene.add(groups.upper, groups.lower);
@@ -158,6 +163,11 @@ function build() {
     const [dx0, dz0, dx1, dz1] = L.deck;
     boxMesh(dx0, dz0, dx1, dz1, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
     L.footprint.forEach(fp => extrude(fp, [], f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));
+    // each room's floor in its own pale colour, so the floor dimensions and room edges stand out
+    L.rooms.forEach((r, i) => {
+      const k = (name === "upper" ? 0 : 7) + i;
+      extrude(r.poly, [], f, f + 0.004, ROOM_MATS[k % ROOM_MATS.length], G, false);
+    });
     // walls
     L.walls.forEach(w => {
       extrude(w.outer, w.holes, f, top, M.wall, G);
