@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>House walkthrough</title>
+<style>
+  :root { --bg: rgba(20,24,28,.86); --fg: #f2f4f5; --acc: #f5a623; --muted: #9aa5ad; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8dc; font: 14px/1.35 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fg); }
+  #app { position: fixed; inset: 0; touch-action: none; }
+  .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: 98vw; z-index: 5; }
+  .bar button, .bar select { background: var(--bg); color: var(--fg); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 9px 12px; font: inherit; cursor: pointer; }
+  .bar button.on { background: var(--acc); color: #111; border-color: var(--acc); font-weight: 600; }
+  .bar select { max-width: 46vw; }
+  #card { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 10px; background: var(--bg); border-radius: 12px; padding: 10px 12px; min-width: 180px; max-width: 70vw; z-index: 5; display: none; }
+  #card h3 { margin: 0 0 4px; font-size: 15px; }
+  #card .dim { font-size: 20px; font-weight: 700; color: var(--acc); }
+  #card .sub { color: var(--muted); font-size: 12px; }
+  #measures { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 10px; background: var(--bg); border-radius: 12px; padding: 10px 12px; z-index: 5; display: none; max-width: 46vw; max-height: 45vh; overflow: auto; }
+  #measures div { margin: 2px 0; }
+  #measures b { color: var(--acc); }
+  #hint { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); background: var(--bg); padding: 14px 18px; border-radius: 12px; text-align: center; z-index: 6; max-width: 80vw; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; pointer-events: none; z-index: 4; display: none; }
+  #cross::before, #cross::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
+  #cross::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #cross::after { top: 8px; left: 0; height: 2px; width: 18px; }
+  .lbl { font: 600 12px system-ui, sans-serif; color: #fff; background: rgba(20,24,28,.78); padding: 2px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+  .lbl.room { font-size: 13px; background: rgba(245,166,35,.92); color: #111; }
+  .lbl.dim { background: rgba(0,0,0,.72); color: #ffd27a; }
+  .lbl.win { background: rgba(33,150,243,.85); }
+  .lbl.tape { background: #e53935; font-size: 13px; }
+  .joy { position: fixed; bottom: 90px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); display: none; z-index: 4; pointer-events: none; }
+  .joy i { position: absolute; left: 35px; top: 35px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.5); }
+  #compass { position: fixed; right: 12px; bottom: 80px; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); z-index: 4; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--acc); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="cross"></div>
+<div id="card"></div>
+<div id="measures"></div>
+<div id="compass">N</div>
+<div class="joy" id="joyL"><i></i></div>
+<div id="hint">Loading the plans…</div>
+<div class="bar">
+  <button id="bMode">Walk</button>
+  <select id="sLevel"><option value="both">Both floors</option><option value="upper">Upper floor</option><option value="lower">Lower floor</option></select>
+  <select id="sRoom"><option value="">Go to room…</option></select>
+  <button id="bDims">Dimensions</button>
+  <button id="bTape">Tape measure</button>
+  <button id="bClear">Clear</button>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+
+const EYE = 1.6, RADIUS = 0.28, SPEED = 2.2;
+const app = document.getElementById("app");
+const hint = document.getElementById("hint");
+const card = document.getElementById("card");
+const measuresEl = document.getElementById("measures");
+const isTouch = matchMedia("(pointer: coarse)").matches;
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+app.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer();
+labelRenderer.setSize(innerWidth, innerHeight);
+Object.assign(labelRenderer.domElement.style, { position: "fixed", inset: "0", pointerEvents: "none" });
+app.appendChild(labelRenderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfd9ea);
+scene.fog = new THREE.Fog(0xbfd9ea, 60, 160);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.05, 500);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa38a, 1.5));
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(-18, 30, -22);   // NZ: sun to the north
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25 });
+scene.add(sun);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.maxPolarAngle = Math.PI * 0.49;
+
+const M = {
+  wall: new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: .9 }),
+  ext: new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: .8 }),
+  floorU: new THREE.MeshStandardMaterial({ color: 0xc8a273, roughness: .7 }),
+  floorL: new THREE.MeshStandardMaterial({ color: 0xa9a49b, roughness: .9 }),
+  deck: new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: .8 }),
+  pier: new THREE.MeshStandardMaterial({ color: 0x8d8a83, roughness: 1 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9ed2ff, transparent: true, opacity: .28, roughness: .05, metalness: .1, side: THREE.DoubleSide, depthWrite: false }),
+  ground: new THREE.MeshStandardMaterial({ color: 0x7fa65a, roughness: 1 }),
+  tape: new THREE.LineBasicMaterial({ color: 0xe53935, depthTest: false }),
+  dim: new THREE.LineBasicMaterial({ color: 0xffb300, depthTest: false }),
+};
+
+let plan, levels = {}, solids = [], pickables = [], snapPoints = [];
+const groups = { upper: new THREE.Group(), lower: new THREE.Group() };
+scene.add(groups.upper, groups.lower);
+
+function shapeFrom(pts, holes = []) {
+  // plan (x, z) -> shape (x, -z) so rotateX(-PI/2) maps it back onto the floor plane
+  const s = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+  holes.forEach(h => s.holes.push(new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z)))));
+  return s;
+}
+function extrude(pts, holes, y0, y1, mat, group, solid = true) {
+  const g = new THREE.ExtrudeGeometry(shapeFrom(pts, holes), { depth: y1 - y0, bevelEnabled: false });
+  g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true;
+  group.add(m); pickables.push(m); if (solid) solids.push(m);
+  return m;
+}
+function boxMesh(x0, z0, x1, z1, y0, y1, mat, group, solid = true) {
+  if (y1 - y0 < 0.005) return;
+  const g = new THREE.BoxGeometry(Math.abs(x1 - x0), y1 - y0, Math.abs(z1 - z0));
+  const m = new THREE.Mesh(g, mat);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  m.castShadow = m.receiveShadow = mat !== M.glass;
+  group.add(m); pickables.push(m); if (solid) solids.push(m);
+  return m;
+}
+function label(text, cls, pos, group) {
+  const el = document.createElement("div"); el.className = "lbl " + cls; el.textContent = text;
+  const o = new CSS2DObject(el); o.position.copy(pos); group.add(o); return o;
+}
+const fmt = m => Math.round(m * 1000).toLocaleString("en-NZ");
+
+// ---------- build ----------
+function build() {
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), M.ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = plan.levels.lower.floor - 0.02; ground.receiveShadow = true;
+  scene.add(ground); pickables.push(ground);
+
+  for (const [name, L] of Object.entries(plan.levels)) {
+    const G = groups[name], f = L.floor, top = L.top;
+    levels[name] = { ...L, roomLabels: new THREE.Group(), dimGroup: new THREE.Group() };
+    G.add(levels[name].roomLabels, levels[name].dimGroup);
+    // deck / patio slab, then the house floor
+    const [dx0, dz0, dx1, dz1] = L.deck;
+    boxMesh(dx0, dz0, dx1, dz1, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
+    L.footprint.forEach(fp => extrude(fp, [], f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));
+    // walls
+    L.walls.forEach(w => {
+      extrude(w.outer, w.holes, f, top, M.wall, G);
+      w.outer.forEach(([x, z]) => { snapPoints.push(new THREE.Vector3(x, f, z), new THREE.Vector3(x, top, z)); });
+    });
+    // openings: header above, sill below, glass between
+    L.openings.forEach(o => {
+      const [x0, z0, x1, z1] = o.rect;
+      if (o.raked_above) boxMesh(x0, z0, x1, z1, f + o.head, top, M.glass, G, true);
+      else boxMesh(x0, z0, x1, z1, f + o.head, top, M.wall, G);
+      if (o.sill > 0) boxMesh(x0, z0, x1, z1, f, f + o.sill, M.wall, G);
+      if (o.glass) {
+        const t = 0.012, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        if (o.axis === "x") boxMesh(x0, cz - t, x1, cz + t, f + o.sill, f + o.head, M.glass, G);
+        else boxMesh(cx - t, z0, cx + t, z1, f + o.sill, f + o.head, M.glass, G);
+      }
+      [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].forEach(([x, z]) => {
+        snapPoints.push(new THREE.Vector3(x, f + o.head, z)); if (o.sill > 0) snapPoints.push(new THREE.Vector3(x, f + o.sill, z));
+      });
+      o.level = name;
+    });
+    // porch piers run from the ground up to the upper top plate
+    if (name === "upper") L.columns.forEach(c => extrude(c, [], plan.levels.lower.floor, top, M.pier, G));
+    // room labels
+    L.rooms.forEach((r, i) => {
+      r.level = name; r.idx = i;
+      label(r.name, "room", new THREE.Vector3(r.centre[0], f + 1.9, r.centre[1]), levels[name].roomLabels);
+      const opt = document.createElement("option");
+      opt.value = name + ":" + i; opt.textContent = (name === "upper" ? "Upper - " : "Lower - ") + r.name;
+      document.getElementById("sRoom").appendChild(opt);
+    });
+  }
+  // a simple roof plane over the upper floor is left off so the plan reads clearly from above
+}
+
+// ---------- room lookup ----------
+function inPoly(x, z, poly) {
+  let ins = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins;
+  }
+  return ins;
+}
+function currentLevel() {
+  if (mode !== "walk") return null;
+  return camera.position.y - EYE > (plan.levels.lower.floor + plan.levels.upper.floor) / 2 ? "upper" : "lower";
+}
+function roomAt(x, z, lvl) {
+  return plan.levels[lvl].rooms.find(r => inPoly(x, z, r.poly)) || null;
+}
+
+// ---------- dimensions ----------
+let dimsOn = false, lastRoomKey = "";
+function clearDims() { Object.values(levels).forEach(l => { l.dimGroup.clear(); }); }
+function dimLine(a, b, text, group) {
+  const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const line = new THREE.Line(g, M.dim); line.renderOrder = 10; group.add(line);
+  const d = b.clone().sub(a).normalize(), n = new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(0.12);
+  [a, b].forEach(p => {
+    const t = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p.clone().add(n), p.clone().sub(n)]), M.dim);
+    t.renderOrder = 10; group.add(t);
+  });
+  label(text, "dim", a.clone().add(b).multiplyScalar(0.5), group);
+}
+function showRoomDims(r) {
+  const L = levels[r.level], f = plan.levels[r.level].floor, G = L.dimGroup;
+  const [x0, z0, x1, z1] = r.bbox, y = f + 1.2, inset = 0.25;
+  dimLine(new THREE.Vector3(x0, y, z0 + inset), new THREE.Vector3(x1, y, z0 + inset), fmt(x1 - x0), G);
+  dimLine(new THREE.Vector3(x0 + inset, y, z0), new THREE.Vector3(x0 + inset, y, z1), fmt(z1 - z0), G);
+  // ceiling height
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  dimLine(new THREE.Vector3(x1 - inset, f, z1 - inset), new THREE.Vector3(x1 - inset, plan.levels[r.level].top, z1 - inset), fmt(plan.levels[r.level].top - f), G);
+  // openings touching this room
+  let k = 0;
+  plan.levels[r.level].openings.forEach(o => {
+    const [ox0, oz0, ox1, oz1] = o.rect, ocx = (ox0 + ox1) / 2, ocz = (oz0 + oz1) / 2;
+    if (ocx < x0 - .4 || ocx > x1 + .4 || ocz < z0 - .4 || ocz > z1 + .4) return;
+    const w = o.axis === "x" ? ox1 - ox0 : oz1 - oz0, h = o.head - o.sill;
+    const txt = (o.door ? "Door " : "") + fmt(w) + " × " + fmt(h) + (o.sill > 0 ? " · sill " + fmt(o.sill) : "");
+    label(txt, "win", new THREE.Vector3(ocx, f + o.head + 0.15 + (k++ % 2) * 0.22, ocz), G);
+  });
+}
+function updateCard(r) {
+  if (!r) { card.style.display = "none"; return; }
+  const L = plan.levels[r.level];
+  const [x0, z0, x1, z1] = r.bbox;
+  card.innerHTML = `<h3>${r.name}</h3><div class="dim">${fmt(x1 - x0)} × ${fmt(z1 - z0)}</div>
+    <div class="sub">${r.area.toFixed(1)} m² · ceiling ${fmt(L.top - L.floor)} · ${r.level} floor<br>
+    Inside sizes in mm, east-west × north-south<br>Window labels: width × height</div>`;
+  card.style.display = "block";
+}
+function refreshDims(force = false) {
+  const lvl = currentLevel();
+  if (mode === "walk") {
+    const r = roomAt(camera.position.x, camera.position.z, lvl);
+    const key = r ? r.level + r.idx : "";
+    if (!force && key === lastRoomKey) return;
+    lastRoomKey = key;
+    clearDims();
+    if (dimsOn) { updateCard(r); if (r) showRoomDims(r); } else updateCard(null);
+  } else {
+    clearDims(); lastRoomKey = "";
+    if (dimsOn) {
+      for (const [name, L] of Object.entries(plan.levels)) {
+        const lv = document.getElementById("sLevel").value;
+        if ((lv === "both" && name === "lower") || (lv !== "both" && lv !== name)) continue;
+        L.rooms.forEach(r => label(`${fmt(r.width)} × ${fmt(r.depth)} · ${r.area.toFixed(1)} m²`, "dim",
+          new THREE.Vector3(r.centre[0], L.floor + 1.5, r.centre[1]), levels[name].dimGroup));
+      }
+      card.innerHTML = "<h3>Dimensions on</h3><div class='sub'>Room sizes are shown on every room.<br>Walk into a room to see its wall lengths, ceiling height and window sizes.</div>";
+      card.style.display = "block";
+    } else card.style.display = "none";
+  }
+}
+
+// ---------- tape measure ----------
+let tapeOn = false, tapeA = null, tapeMarkers = new THREE.Group(), tapeList = [];
+scene.add(tapeMarkers);
+const ray = new THREE.Raycaster();
+function pick(ndc) {
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(pickables.filter(m => m.visible && m.parent && (m.parent.visible ?? true) && isShown(m)), false);
+  if (!hits.length) return null;
+  let p = hits[0].point.clone();
+  let best = null, bd = 0.15;
+  for (const s of snapPoints) { const d = s.distanceTo(p); if (d < bd) { bd = d; best = s; } }
+  return { p: best ? best.clone() : p, snapped: !!best };
+}
+function isShown(m) { let o = m; while (o) { if (o.visible === false) return false; o = o.parent; } return true; }
+function marker(p, color) {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 12), new THREE.MeshBasicMaterial({ color, depthTest: false }));
+  s.position.copy(p); s.renderOrder = 11; tapeMarkers.add(s);
+}
+function tapeClick(ndc) {
+  const h = pick(ndc); if (!h) return;
+  marker(h.p, h.snapped ? 0x00e676 : 0xe53935);
+  if (!tapeA) { tapeA = h.p; return; }
+  const a = tapeA, b = h.p; tapeA = null;
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), M.tape); line.renderOrder = 10; tapeMarkers.add(line);
+  const d = a.distanceTo(b), dh = Math.hypot(b.x - a.x, b.z - a.z), dv = Math.abs(b.y - a.y);
+  label(fmt(d) + " mm", "tape", a.clone().add(b).multiplyScalar(0.5), tapeMarkers);
+  tapeList.push({ d, dh, dv });
+  renderTapeList();
+}
+function renderTapeList() {
+  measuresEl.style.display = tapeOn || tapeList.length ? "block" : "none";
+  const head = tapeOn ? `<div class="sub">${tapeA ? "Pick the second point" : (mode === "walk" && !isTouch ? "Aim the cross and click two points" : "Tap two points")} · green dot = snapped to a corner</div>` : "";
+  measuresEl.innerHTML = head + tapeList.map((t, i) =>
+    `<div>${i + 1}. <b>${fmt(t.d)} mm</b> <span class="sub">(across ${fmt(t.dh)}, up ${fmt(t.dv)})</span></div>`).join("");
+}
+
+// ---------- modes / movement ----------
+let mode = "orbit", yaw = 0, pitch = 0, locked = false;
+const keys = {};
+function setOrbit() {
+  mode = "orbit"; orbit.enabled = true; document.getElementById("bMode").textContent = "Walk";
+  document.getElementById("cross").style.display = "none"; document.getElementById("joyL").style.display = "none";
+  camera.position.set(-4, 19, 17); orbit.target.set(0, -0.5, 0); orbit.update();
+  showLevel(document.getElementById("sLevel").value);
+  if (document.pointerLockElement) document.exitPointerLock();
+  refreshDims(true);
+}
+function setWalk(x, z, lvl, faceYaw) {
+  mode = "walk"; orbit.enabled = false; document.getElementById("bMode").textContent = "Overview";
+  const L = plan.levels[lvl];
+  camera.position.set(x, L.floor + EYE, z);
+  yaw = faceYaw ?? yaw; pitch = 0; applyLook();
+  document.getElementById("cross").style.display = tapeOn && !isTouch ? "block" : "none";
+  if (isTouch) document.getElementById("joyL").style.display = "block";
+  showLevel(lvl);
+  refreshDims(true);
+}
+function applyLook() { camera.rotation.set(pitch, yaw, 0, "YXZ"); }
+function showLevel(v) {
+  document.getElementById("sLevel").value = v;
+  groups.upper.visible = v !== "lower" || mode === "walk";   // upper floor slab is the lower floor's ceiling
+  groups.lower.visible = v !== "upper" || mode === "walk";
+  levels.upper && (levels.upper.roomLabels.visible = v !== "lower" && mode === "orbit");
+  levels.lower && (levels.lower.roomLabels.visible = v === "lower" && mode === "orbit");
+}
+
+function blocked(from, dir, dist) {
+  for (const h of [0.35, 1.1]) {
+    ray.set(new THREE.Vector3(from.x, from.y - EYE + h, from.z), dir);
+    ray.far = dist + RADIUS;
+    const hit = ray.intersectObjects(solids.filter(isShown), false)[0];
+    if (hit) return true;
+  }
+  return false;
+}
+function move(dt) {
+  let f = 0, s = 0;
+  if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1;
+  if (keys.KeyD || keys.ArrowRight) s += 1; if (keys.KeyA || keys.ArrowLeft) s -= 1;
+  f += joy.y; s += joy.x;
+  if (!f && !s) return;
+  const sp = SPEED * (keys.ShiftLeft || keys.ShiftRight ? 2 : 1) * dt;
+  const fw = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), rt = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const step = fw.multiplyScalar(f).add(rt.multiplyScalar(s));
+  if (step.length() > 1) step.normalize();
+  step.multiplyScalar(sp);
+  // slide along walls: try x and z separately
+  for (const ax of ["x", "z"]) {
+    const v = new THREE.Vector3(ax === "x" ? step.x : 0, 0, ax === "z" ? step.z : 0);
+    const d = v.length(); if (!d) continue;
+    if (!blocked(camera.position, v.clone().normalize(), d)) camera.position.add(v);
+  }
+  ray.far = Infinity;
+}
+
+// keyboard + mouse (desktop)
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); });
+addEventListener("keyup", e => { keys[e.code] = false; });
+renderer.domElement.addEventListener("click", e => {
+  if (isTouch) return;
+  if (mode === "walk") {
+    if (!locked) { renderer.domElement.requestPointerLock(); return; }
+    if (tapeOn) tapeClick(new THREE.Vector2(0, 0));
+  } else if (tapeOn) {
+    tapeClick(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
+  }
+});
+document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === renderer.domElement; hint.style.display = "none"; });
+addEventListener("mousemove", e => {
+  if (mode !== "walk" || !locked) return;
+  yaw -= e.movementX * 0.0022; pitch -= e.movementY * 0.0022;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch)); applyLook();
+});
+
+// touch: left half = move joystick, right half = look; quick tap = pick
+const joy = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
+const look = { id: null, x: 0, y: 0, t: 0, moved: false };
+const joyEl = document.getElementById("joyL");
+renderer.domElement.addEventListener("touchstart", e => {
+  for (const t of e.changedTouches) {
+    if (mode === "walk" && t.clientX < innerWidth / 2 && joy.id === null) {
+      joy.id = t.identifier; joy.ox = t.clientX; joy.oy = t.clientY;
+      Object.assign(joyEl.style, { left: (t.clientX - 55) + "px", top: (t.clientY - 55) + "px", bottom: "auto", display: "block" });
+    } else if (look.id === null) {
+      look.id = t.identifier; look.x = t.clientX; look.y = t.clientY; look.t = performance.now(); look.moved = false;
+    }
+  }
+}, { passive: true });
+renderer.domElement.addEventListener("touchmove", e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) {
+      const dx = t.clientX - joy.ox, dy = t.clientY - joy.oy, r = Math.min(1, Math.hypot(dx, dy) / 50);
+      const a = Math.atan2(dy, dx); joy.x = Math.cos(a) * r; joy.y = -Math.sin(a) * r;
+      joyEl.firstElementChild.style.transform = `translate(${Math.cos(a) * r * 35}px, ${Math.sin(a) * r * 35}px)`;
+    } else if (t.identifier === look.id && mode === "walk") {
+      const dx = t.clientX - look.x, dy = t.clientY - look.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) look.moved = true;
+      yaw -= dx * 0.005; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * 0.005)); applyLook();
+      look.x = t.clientX; look.y = t.clientY;
+    } else if (t.identifier === look.id) {
+      if (Math.abs(t.clientX - look.x) + Math.abs(t.clientY - look.y) > 6) look.moved = true;
+    }
+  }
+}, { passive: true });
+renderer.domElement.addEventListener("touchend", e => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; joyEl.firstElementChild.style.transform = ""; }
+    if (t.identifier === look.id) {
+      if (!look.moved && performance.now() - look.t < 350 && tapeOn)
+        tapeClick(new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -(t.clientY / innerHeight) * 2 + 1));
+      look.id = null;
+    }
+  }
+}, { passive: true });
+
+// ---------- UI ----------
+function toggleDims() { dimsOn = !dimsOn; document.getElementById("bDims").classList.toggle("on", dimsOn); refreshDims(true); }
+function toggleTape() {
+  tapeOn = !tapeOn; tapeA = null; document.getElementById("bTape").classList.toggle("on", tapeOn);
+  orbit.enabled = mode === "orbit";
+  document.getElementById("cross").style.display = tapeOn && mode === "walk" && !isTouch ? "block" : "none";
+  renderTapeList();
+}
+document.getElementById("bDims").onclick = toggleDims;
+document.getElementById("bTape").onclick = toggleTape;
+document.getElementById("bClear").onclick = () => { tapeMarkers.clear(); tapeList = []; tapeA = null; renderTapeList(); };
+document.getElementById("sLevel").onchange = e => { showLevel(e.target.value); refreshDims(true); };
+document.getElementById("sRoom").onchange = e => {
+  if (!e.target.value) return;
+  const [lvl, i] = e.target.value.split(":"); const r = plan.levels[lvl].rooms[+i];
+  setWalk(r.centre[0], r.centre[1], lvl, yaw);
+  e.target.value = "";
+};
+document.getElementById("bMode").onclick = () => {
+  if (mode === "walk") return setOrbit();
+  // start in the entry, facing north into the living room
+  const entry = plan.levels.upper.rooms.find(r => /Entry/.test(r.name)) || plan.levels.upper.rooms[0];
+  const [x0, z0, x1, z1] = entry.bbox;
+  setWalk((x0 + x1) / 2, z1 - 1.2, "upper", 0);
+  hint.innerHTML = isTouch ? "Left thumb: move · Right thumb: look<br>Tap with the tape measure on to measure" :
+    "Click to look around · WASD / arrows to move · Shift = faster<br>X = dimensions · M = tape measure · Esc to release the mouse";
+  hint.style.display = "block"; setTimeout(() => { if (isTouch) hint.style.display = "none"; }, 3500);
+};
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (mode === "walk") { move(dt); refreshDims(); } else orbit.update();
+  const c = document.getElementById("compass");
+  const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
+  c.style.transform = `rotate(${ang}rad)`;
+  // CSS2D labels ignore hidden parents, so mirror their parents' visibility
+  scene.traverse(o => { if (o.isCSS2DObject) o.visible = isShown(o.parent); });
+  renderer.render(scene, camera); labelRenderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+fetch("plan.json").then(r => r.json()).then(j => {
+  plan = j; build(); setOrbit(); showLevel("both");
+  hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside</span>";
+  setTimeout(() => hint.style.display = "none", 3500);
+  loop();
+}).catch(err => { hint.textContent = "Couldn't load plan.json - " + err; });
+</script>
+</body>
+</html>
