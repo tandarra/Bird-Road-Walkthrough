@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>House walkthrough</title>
+<meta name="claude:search" content="An interactive 3D walkthrough of a two-storey house plan. Walk room to room or orbit the model, show plan dimensions on the floor, measure with a tape tool, and switch on a fittings layer that marks every light, switch, tap and fixture from the schedule. Like a simple BIM or house-plan viewer.">
 <style>
   :root { --bg: rgba(20,24,28,.86); --fg: #f2f4f5; --acc: #f5a623; --muted: #9aa5ad; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8dc; font: 14px/1.35 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fg); }
@@ -58,6 +59,31 @@
     #fit .cats { max-height: 12vh; }
     #fcard { left: 8px; right: 8px; max-width: none; max-height: 34vh; }
   }
+  #el { position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); width: min(340px, 46vw); max-height: 62vh; display: none; flex-direction: column; background: var(--bg); border-radius: 12px; z-index: 7; overflow: hidden; }
+  #el .top { padding: 8px 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.1); }
+  #el .pal { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+  #el .pal span { font-size: 12px; padding: 5px 8px; border-radius: 12px; background: #fff1; cursor: pointer; user-select: none; }
+  #el .pal span.on { background: var(--acc); color: #111; font-weight: 600; }
+  #el .list { overflow: auto; padding: 4px 0; font-size: 13px; }
+  #el .row { padding: 5px 10px; cursor: pointer; border-left: 3px solid transparent; }
+  #el .row.sel { background: rgba(245,166,35,.22); border-left-color: var(--acc); }
+  #el .row small, #el .note { color: var(--muted); }
+  #el .room { padding: 6px 10px 2px; font-weight: 600; color: var(--acc); font-size: 12px; }
+  #el button, #ecard button { background: #fff2; color: var(--fg); border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  #el button.on, #ecard button.on { background: var(--acc); color: #111; font-weight: 600; }
+  #ecard { position: fixed; left: 10px; bottom: 70px; width: min(380px, 92vw); max-height: 46vh; overflow: auto; background: var(--bg); border-radius: 12px; padding: 10px 12px; z-index: 7; display: none; font-size: 13px; }
+  #ecard h3 { margin: 0 0 2px; font-size: 15px; }
+  #ecard .k { color: var(--muted); font-size: 12px; }
+  #ecard .f { display: grid; grid-template-columns: 1fr 96px; gap: 4px 8px; align-items: center; margin-top: 8px; }
+  #ecard input, #ecard select { background: #0007; color: var(--fg); border: 1px solid #fff3; border-radius: 6px; padding: 5px 6px; font: inherit; font-size: 16px; width: 100%; box-sizing: border-box; }
+  #ecard .chips { display: flex; gap: 4px; flex-wrap: wrap; grid-column: 1 / -1; }
+  #ecard .chips button { padding: 3px 7px; }
+  #ecard .acts { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .lbl.elec { background: #212121; color: #fff; border: 1px solid #f5a623; font-size: 11px; padding: 1px 5px; }
+  @media (max-width: 640px) {
+    #el { left: 8px; right: 8px; width: auto; max-height: 36vh; }
+    #ecard { left: 8px; right: 8px; width: auto; max-height: 40vh; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -74,6 +100,8 @@
 <div id="compass">N</div>
 <div class="joy" id="joyL"><i></i></div>
 <div id="fit"></div>
+<div id="el"></div>
+<div id="ecard"></div>
 <div id="fcard"></div>
 <div id="hint">Loading the plans…</div>
 <div class="bar">
@@ -83,6 +111,7 @@
   <button id="bDims">Dimensions</button>
   <button id="bTape">Tape measure</button>
   <button id="bFit" style="display:none">Fittings</button>
+  <button id="bEl" style="display:none">Electrical</button>
   <button id="bDone" style="display:none">Done</button>
   <button id="bClear">Clear</button>
 </div>
@@ -491,7 +520,7 @@ function setWalk(x, z, lvl, faceYaw) {
   const L = plan.levels[lvl];
   camera.position.set(x, L.floor + EYE, z);
   yaw = faceYaw ?? yaw; pitch = dimsOn ? -0.45 : 0; applyLook();
-  document.getElementById("cross").style.display = tapeOn && !isTouch ? "block" : "none";
+  syncCross();
   if (isTouch) document.getElementById("joyL").style.display = "block";
   showLevel(lvl);
   refreshDims(true);
@@ -535,16 +564,16 @@ function move(dt) {
 }
 
 // keyboard + mouse (desktop)
-addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); });
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyE" && edb) toggleEl(); });
 addEventListener("keyup", e => { keys[e.code] = false; });
 renderer.domElement.addEventListener("click", e => {
   if (isTouch) return;
   if (mode === "walk") {
     if (!locked) { renderer.domElement.requestPointerLock(); return; }
-    if (tapeOn) tapeClick(new THREE.Vector2(0, 0)); else fitTap(new THREE.Vector2(0, 0));
+    if (tapeOn) tapeClick(new THREE.Vector2(0, 0)); else if (!elTap(new THREE.Vector2(0, 0))) fitTap(new THREE.Vector2(0, 0));
   } else if (tapeOn) {
     tapeClick(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
-  } else fitTap(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
+  } else { const v = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); if (!elTap(v)) fitTap(v); }
 });
 document.addEventListener("pointerlockchange", () => { locked = document.pointerLockElement === renderer.domElement; hint.style.display = "none"; });
 addEventListener("mousemove", e => {
@@ -589,7 +618,7 @@ renderer.domElement.addEventListener("touchend", e => {
     if (t.identifier === look.id) {
       if (!look.moved && performance.now() - look.t < 350) {
         const ndc = new THREE.Vector2(t.clientX / innerWidth * 2 - 1, -(t.clientY / innerHeight) * 2 + 1);
-        if (tapeOn) tapeClick(ndc); else fitTap(ndc);
+        if (tapeOn) tapeClick(ndc); else if (!elTap(ndc)) fitTap(ndc);
       }
       look.id = null;
     }
@@ -605,7 +634,7 @@ function toggleDims() {
 function toggleTape() {
   tapeOn = !tapeOn; chain = []; document.getElementById("bTape").classList.toggle("on", tapeOn);
   orbit.enabled = mode === "orbit";
-  document.getElementById("cross").style.display = tapeOn && mode === "walk" && !isTouch ? "block" : "none";
+  syncCross();
   renderTapeList();
 }
 document.getElementById("bDims").onclick = toggleDims;
@@ -801,6 +830,7 @@ function copyMoved() {
   (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => done(true), () => done(false));
 }
 function toggleFit() {
+  if (!fitOn && elOn) toggleEl();
   fitOn = !fitOn; document.getElementById("bFit").classList.toggle("on", fitOn);
   fitEl.style.display = fitOn ? "flex" : "none";
   if (!fitOn) { fcard.style.display = "none"; glowRoom(null); } else if (selId) { renderCard(); glowRoom(itemsById[selId].room_id); }
@@ -810,6 +840,403 @@ function toggleFit() {
 document.getElementById("bFit").onclick = toggleFit;
 let lastFitRoom = null;
 setInterval(() => { if (fitOn && roomOnly) { const r = roomNow(); if (r !== lastFitRoom) { lastFitRoom = r; renderFitPanel(); syncFitVis(); } } }, 500);
+
+// ---------- electrical layout editor (saved to the artifact's db; private page only) ----------
+const ET = {
+  sw:    { name: "Light switch", tag: "S", mount: "wall", h: 1100, col: 0xfafafa, w: .075, ht: .115, presets: [1100, 1200, 900] },
+  gpo2:  { name: "Double power point", tag: "P", mount: "wall", h: 300, col: 0xef5350, w: .115, ht: .075, presets: [300, 1100, 1200, 1800] },
+  gpo1:  { name: "Single power point", tag: "P", mount: "wall", h: 300, col: 0xe57373, w: .075, ht: .075, presets: [300, 600, 1100, 1800, 2100] },
+  usb:   { name: "Power point + USB", tag: "P", mount: "wall", h: 300, col: 0xff8a65, w: .115, ht: .075, presets: [300, 1100] },
+  dl:    { name: "Downlight", tag: "L", mount: "ceiling", col: 0xffd54f },
+  pend:  { name: "Feature / pendant light", tag: "F", mount: "ceiling", drop: 900, col: 0xffb300 },
+  wl:    { name: "Wall light", tag: "W", mount: "wall", h: 1800, col: 0xffca28, w: .12, ht: .12, presets: [1700, 1800, 2000] },
+  data:  { name: "Data point", tag: "D", mount: "wall", h: 300, col: 0xab47bc, w: .075, ht: .075, presets: [300, 1100, 1800] },
+  tv:    { name: "TV point", tag: "T", mount: "wall", h: 300, col: 0x7e57c2, w: .115, ht: .075, presets: [300, 1200, 1800] },
+  smoke: { name: "Smoke alarm", tag: "A", mount: "ceiling", col: 0xec407a },
+  fan:   { name: "Extractor fan", tag: "X", mount: "ceiling", col: 0x90a4ae },
+  ext:   { name: "Outdoor light", tag: "E", mount: "wall", h: 2000, col: 0x66bb6a, w: .12, ht: .12, presets: [1800, 2000, 2400] },
+};
+const elEl = document.getElementById("el"), ecard = document.getElementById("ecard");
+let edb = null, elOn = false, placing = false, ptype = "sw", pts = {}, elSel = null, elMoving = false, elRoomOnly = false, elStatus = "";
+const elGroups = { upper: new THREE.Group(), lower: new THREE.Group() }, elMeshes = [], elDims = new THREE.Group();
+groups.upper.add(elGroups.upper); groups.lower.add(elGroups.lower); scene.add(elDims);
+const writeChain = {};
+function saveDoc(id, data, del = false) {
+  if (!edb) return;
+  elStatus = "Saving…"; renderElTop();
+  const ref = edb.doc("elec/" + id);
+  writeChain[id] = (writeChain[id] || Promise.resolve()).then(() => del ? ref.delete() : ref.set(data))
+    .then(() => { elStatus = "Saved"; renderElTop(); })
+    .catch(e => { elStatus = "Not saved (" + (e && e.code || "error") + ")"; renderElTop(); });
+}
+const ceilMM = lvl => Math.round((plan.levels[lvl].top - plan.levels[lvl].floor) * 1000);
+const tagOf = p => ET[p.type].tag + p.num;
+function roomFor(lvl, x, z) {
+  if (fit) { const r = Object.entries(fit.rooms).find(([, r]) => r.level === lvl && inPoly(x, z, r.poly)); if (r) return r[1].name; }
+  const r = roomAt(x, z, lvl); return r ? r.name : (lvl === "upper" ? "Outside, upper" : "Outside, lower");
+}
+function nextNum(type) {
+  const t = ET[type].tag; let m = 0;
+  Object.values(pts).forEach(p => { if (ET[p.type]?.tag === t) m = Math.max(m, p.num || 0); });
+  return m + 1;
+}
+// --- geometry helpers: distances to walls / door and window edges ---
+const DIRS = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+function compass(dx, dz) { const a = Math.atan2(dx, -dz) * 180 / Math.PI; return ["north", "east", "south", "west"][((Math.round(a / 90) % 4) + 4) % 4]; }
+function wallHit(lvl, x, z, dx, dz, y) {
+  ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, 0, dz)); ray.far = 30;
+  const h = ray.intersectObjects(solids, false)[0]; ray.far = Infinity; return h ? h.distance : null;
+}
+function openingAlong(lvl, x, z, dx, dz, nx, nz, hY) {
+  // walk along the wall line (just inside the wall) and find the nearest door / window edge
+  const ox = x - nx * 0.05, oz = z - nz * 0.05; let best = null;
+  for (const o of plan.levels[lvl].openings) {
+    const [x0, z0, x1, z1] = o.rect; let t0 = -1e9, t1 = 1e9, ok = true;
+    for (const [p, d, lo, hi] of [[ox, dx, x0, x1], [oz, dz, z0, z1]]) {
+      if (Math.abs(d) < 1e-6) { if (p < lo - 0.02 || p > hi + 0.02) ok = false; }
+      else { let a = (lo - p) / d, b = (hi - p) / d; if (a > b) [a, b] = [b, a]; t0 = Math.max(t0, a); t1 = Math.min(t1, b); }
+    }
+    if (!ok || t0 > t1 || t1 <= 0.001) continue;
+    const d = Math.max(0, t0);
+    if (best === null || d < best.d) best = { d, what: o.door ? "door" : "window" };
+  }
+  return best;
+}
+function distances(p) {
+  const L = plan.levels[p.level], out = [];
+  if (ET[p.type].mount === "ceiling") {
+    const y = L.floor + Math.min(2.3, L.top - L.floor - 0.1);
+    for (const [name, [dx, dz]] of Object.entries(DIRS)) {
+      const d = wallHit(p.level, p.x, p.z, dx, dz, y); if (d !== null && d < 20) out.push({ label: `From ${name} wall`, d, dx, dz });
+    }
+  } else {
+    const t1 = [-p.nz, p.nx], y = L.floor + Math.min(2.3, L.top - L.floor - 0.1);
+    for (const [dx, dz] of [t1, [-t1[0], -t1[1]]]) {
+      const wall = wallHit(p.level, p.x + p.nx * 0.05, p.z + p.nz * 0.05, dx, dz, y);
+      const op = openingAlong(p.level, p.x, p.z, dx, dz, p.nx, p.nz);
+      let d = wall, what = "corner";
+      if (op && (d === null || op.d < d)) { d = op.d; what = op.what + " edge"; }
+      if (d !== null && d < 20) out.push({ label: `To ${what} (${compass(dx, dz)})`, d, dx, dz });
+    }
+  }
+  return out;
+}
+// --- 3D markers ---
+function elMesh(p) {
+  const t = ET[p.type], L = plan.levels[p.level], g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: t.col, roughness: .4, emissive: t.mount === "ceiling" ? t.col : 0x000000, emissiveIntensity: .35 });
+  if (t.mount === "ceiling") {
+    const yc = L.top - 0.012;
+    if (p.type === "pend") {
+      const yb = L.floor + p.h / 1000;
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, Math.max(.05, yc - yb)), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+      cord.position.set(0, (yc + yb) / 2 - L.floor, 0); g.add(cord);
+      const sh = new THREE.Mesh(new THREE.ConeGeometry(.18, .2, 24, 1, true), mat); sh.position.set(0, yb - L.floor, 0); g.add(sh);
+    } else {
+      const r = p.type === "smoke" ? .06 : p.type === "fan" ? .12 : .05;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, .02, 24), mat); m.position.y = yc - L.floor; g.add(m);
+    }
+    g.position.set(p.x, L.floor, p.z);
+  } else {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(t.w, t.ht, .014), mat);
+    g.add(m); g.position.set(p.x, L.floor + p.h / 1000, p.z);
+    g.rotation.y = Math.atan2(p.nx, p.nz);
+  }
+  g.traverse(o => { if (o.isMesh) { o.userData.elId = p.id; elMeshes.push(o); } });
+  const tagY = t.mount === "ceiling" ? (p.type === "pend" ? p.h / 1000 - L.floor * 0 - .25 : (L.top - L.floor) - .12) : .14;
+  const lb = label(tagOf(p), "elec", new THREE.Vector3(0, t.mount === "ceiling" ? tagY : .14, 0), g);
+  lb.userData.isElTag = true;
+  return g;
+}
+function rebuildEl() {
+  // CSS2D tags only leave the page when they themselves are removed, so take them out first
+  [elGroups.upper, elGroups.lower].forEach(G => G.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }));
+  elGroups.upper.clear(); elGroups.lower.clear(); elMeshes.length = 0;
+  for (const p of Object.values(pts)) { if (!ET[p.type] || !plan.levels[p.level]) continue; const g = elMesh(p); p.group = g; elGroups[p.level].add(g); }
+  elGroups.upper.visible = elGroups.lower.visible = elOn;
+  highlightEl();
+}
+function highlightEl() {
+  elMeshes.forEach(m => { m.material.emissive?.setHex(m.userData.elId === elSel ? 0xff6d00 : (ET[pts[m.userData.elId]?.type]?.mount === "ceiling" ? ET[pts[m.userData.elId].type].col : 0)); m.material.emissiveIntensity = m.userData.elId === elSel ? 1 : .35; });
+}
+// --- placing ---
+function nearestWall(lvl, x, z) {
+  const L = plan.levels[lvl], y = L.floor + 1.0; let best = null;
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+    ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, 0, dz)); ray.far = 4;
+    const h = ray.intersectObjects(solids, false)[0];
+    if (h && (!best || h.distance < best.distance)) best = h;
+  }
+  ray.far = Infinity; return best;
+}
+function placeOrMove(ndc) {
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects(pickables.filter(m => m.visible && isShown(m)), false);
+  const h = hits[0]; if (!h) return;
+  const n = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+  let lvl = h.point.y >= plan.levels.upper.floor - 0.05 ? "upper" : "lower";
+  const type = elMoving && elSel ? pts[elSel].type : ptype, t = ET[type], L = plan.levels[lvl];
+  let x = h.point.x, z = h.point.z, nx = 0, nz = 0, hmm;
+  if (t.mount === "ceiling") {
+    if (Math.abs(n.y) < 0.5) { x += n.x * 0.35; z += n.z * 0.35; }
+    hmm = type === "pend" ? ceilMM(lvl) - t.drop : ceilMM(lvl);
+  } else {
+    let wp = h.point.clone(), wn = n.clone();
+    if (Math.abs(n.y) >= 0.5) {
+      const w = nearestWall(lvl, x, z); if (!w) { elStatus = "No wall nearby - tap on a wall"; renderElTop(); return; }
+      wp = w.point; wn = w.face.normal.clone().transformDirection(w.object.matrixWorld);
+    }
+    wn.y = 0; wn.normalize(); nx = +wn.x.toFixed(4); nz = +wn.z.toFixed(4);
+    x = wp.x + nx * 0.012; z = wp.z + nz * 0.012; hmm = elMoving && elSel ? pts[elSel].h : t.h;
+  }
+  const now = Date.now();
+  if (elMoving && elSel) {
+    const p = pts[elSel];
+    const keepH = t.mount === "ceiling" && p.level === lvl ? p.h : hmm;
+    Object.assign(p, { level: lvl, x: +x.toFixed(3), z: +z.toFixed(3), nx, nz, h: keepH, room: roomFor(lvl, x, z), updated: now });
+    elMoving = false; saveDoc(p.id, strip(p)); rebuildEl(); renderEcard(); renderElList(); return;
+  }
+  const id = "p" + now.toString(36) + Math.random().toString(36).slice(2, 6);
+  const p = { id, type, level: lvl, x: +x.toFixed(3), z: +z.toFixed(3), nx, nz, h: hmm, room: roomFor(lvl, x, z),
+    num: nextNum(type), gangs: type === "sw" ? 1 : null, note: "", created: now, updated: now };
+  pts[id] = p; elSel = id; saveDoc(id, strip(p)); rebuildEl(); renderEcard(); renderElList();
+}
+const strip = p => { const { group, id, ...rest } = p; return rest; };
+function elTap(ndc) {
+  if (!elOn) return false;
+  if (placing || elMoving) { placeOrMove(ndc); return true; }
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(elMeshes.filter(isShown), false)[0];
+  if (hit) { elSel = hit.object.userData.elId; highlightEl(); renderEcard(); renderElList(); return true; }
+  return false;
+}
+// --- panel and card ---
+function renderElTop() {
+  const st = elEl.querySelector(".st"); if (st) st.textContent = elStatus;
+}
+function renderEl() {
+  const n = Object.keys(pts).length;
+  elEl.innerHTML = `<div class="top"><b>Electrical</b> <span class="note">${n} points</span>
+    <button id="ePlace" class="${placing ? "on" : ""}">${placing ? "Placing: tap to add" : "Place"}</button>
+    <button id="eRoom" class="${elRoomOnly ? "on" : ""}">This room</button>
+    <button id="ePdf">PDF plan</button><button id="eCsv">CSV</button>
+    <span class="note st">${esc(elStatus)}</span></div>
+    <div class="pal">${Object.entries(ET).map(([k, t]) => `<span data-t="${k}" class="${k === ptype ? "on" : ""}">${esc(t.tag)} · ${esc(t.name)}</span>`).join("")}</div>
+    <div class="list"></div>`;
+  elEl.querySelectorAll(".pal span").forEach(s2 => s2.onclick = () => { ptype = s2.dataset.t; placing = true; renderEl(); syncCross(); });
+  elEl.querySelector("#ePlace").onclick = () => { placing = !placing; elMoving = false; renderEl(); syncCross(); };
+  elEl.querySelector("#eRoom").onclick = () => { elRoomOnly = !elRoomOnly; renderEl(); };
+  elEl.querySelector("#ePdf").onclick = exportPdf;
+  elEl.querySelector("#eCsv").onclick = exportCsv;
+  renderElList();
+}
+function renderElList() {
+  const box = elEl.querySelector(".list"); if (!box) return;
+  let list = Object.values(pts);
+  if (elRoomOnly && mode === "walk") { const lvl = currentLevel(); const rn = roomFor(lvl, camera.position.x, camera.position.z); list = list.filter(p => p.room === rn && p.level === lvl); }
+  const byRoom = {};
+  list.sort((a, b) => ET[a.type].tag.localeCompare(ET[b.type].tag) || a.num - b.num).forEach(p => (byRoom[(p.level === "upper" ? "Upper - " : "Lower - ") + p.room] ||= []).push(p));
+  box.innerHTML = list.length ? Object.keys(byRoom).sort().map(r => `<div class="room">${esc(r)} (${byRoom[r].length})</div>` + byRoom[r].map(p =>
+    `<div class="row ${p.id === elSel ? "sel" : ""}" data-id="${esc(p.id)}"><b>${esc(tagOf(p))}</b> ${esc(ET[p.type].name)} <small>${ET[p.type].mount === "ceiling" ? (p.type === "pend" ? "drop to " + p.h : "ceiling") : p.h + " high"}${p.note ? " · " + esc(p.note) : ""}</small></div>`).join("")).join("")
+    : `<div class="row note">Nothing placed yet. Pick a type above, then tap a wall (switches, power points) or the floor under where a light goes.</div>`;
+  box.querySelectorAll(".row[data-id]").forEach(r => r.onclick = () => { elSel = r.dataset.id; highlightEl(); renderEcard(); renderElList(); goToPt(pts[elSel]); });
+}
+function goToPt(p) {
+  if (!p) return;
+  const L = plan.levels[p.level];
+  if (mode === "walk") { const off = ET[p.type].mount === "wall" ? 1.6 : 0; setWalk(p.x + p.nx * off, p.z + p.nz * off, p.level, Math.atan2(p.nx, p.nz)); }
+  else { showLevel(p.level); orbit.target.set(p.x, L.floor + 1, p.z); camera.position.set(p.x + 2.5, L.floor + 6, p.z + 4.5); orbit.update(); }
+}
+let ecardTimer = null;
+function renderEcard() {
+  elDims.clear();
+  const p = pts[elSel]; if (!p || !elOn) { ecard.style.display = "none"; return; }
+  fcard.style.display = "none";
+  const t = ET[p.type], ds = distances(p), L = plan.levels[p.level];
+  ecard.innerHTML = `<h3>${esc(tagOf(p))} · ${esc(t.name)}</h3><div class="k">${esc(p.room)} · ${p.level} floor${elMoving ? " · <b>tap the new spot…</b>" : ""}</div>
+    <div class="f">
+      ${t.mount === "ceiling"
+        ? (p.type === "pend" ? `<span>Bottom of light above floor (mm)</span><input id="eH" type="number" inputmode="numeric" value="${p.h}">` : `<span>On the ceiling (${ceilMM(p.level)} above floor)</span><span></span>`)
+        : `<span>Height to centre (mm)</span><input id="eH" type="number" inputmode="numeric" value="${p.h}"><div class="chips">${(t.presets || []).map(v => `<button data-h="${v}">${v}</button>`).join("")}</div>`}
+      ${ds.map((d, i) => `<span>${esc(d.label)} (mm)</span><input data-d="${i}" type="number" inputmode="numeric" value="${Math.round(d.d * 1000)}">`).join("")}
+      ${p.type === "sw" ? `<span>Gangs</span><select id="eG">${[1, 2, 3, 4, 5, 6].map(g => `<option ${g === p.gangs ? "selected" : ""}>${g}</option>`).join("")}</select>` : ""}
+      <span style="grid-column:1/-1">Note (what it controls, circuit, 2-way…)</span>
+      <input id="eN" style="grid-column:1/-1" type="text" value="${esc(p.note || "")}" placeholder="e.g. 2-way with S4, controls L1-L6">
+    </div>
+    <div class="k" style="margin-top:6px">Distances are to the wall face, door or window edge. Type a new one to move it.</div>
+    <div class="acts"><button id="eMove" class="${elMoving ? "on" : ""}">Move</button><button id="eDup">Copy next to it</button><button id="eGo">Go there</button><button id="eDel">Delete</button><button id="eClose">Close</button></div>`;
+  ecard.style.display = "block";
+  ecard.style.bottom = (document.querySelector(".bar").offsetHeight + 18) + "px";
+  ecard.querySelectorAll("input,select").forEach(i => i.addEventListener("keydown", e => e.stopPropagation()));
+  const commit = () => { p.updated = Date.now(); saveDoc(p.id, strip(p)); rebuildEl(); renderElList(); };
+  const hIn = ecard.querySelector("#eH");
+  if (hIn) hIn.onchange = () => { const v = Math.round(+hIn.value); if (v >= 0 && v <= 6000) { p.h = v; commit(); renderEcard(); } };
+  ecard.querySelectorAll("[data-h]").forEach(b => b.onclick = () => { p.h = +b.dataset.h; commit(); renderEcard(); });
+  ecard.querySelectorAll("[data-d]").forEach(inp => inp.onchange = () => {
+    const d0 = ds[+inp.dataset.d], v = +inp.value / 1000; if (!(v >= 0)) return;
+    const d = distances(p).find(x => x.label === d0.label) || d0;   // measure again, so a repeated change can't move it twice
+    p.x = +(p.x + d.dx * (d.d - v)).toFixed(3); p.z = +(p.z + d.dz * (d.d - v)).toFixed(3); p.room = roomFor(p.level, p.x, p.z);
+    commit(); renderEcard();
+  });
+  const g = ecard.querySelector("#eG"); if (g) g.onchange = () => { p.gangs = +g.value; commit(); };
+  const nIn = ecard.querySelector("#eN");
+  nIn.oninput = () => { clearTimeout(ecardTimer); ecardTimer = setTimeout(() => { p.note = nIn.value.slice(0, 200); p.updated = Date.now(); saveDoc(p.id, strip(p)); renderElList(); }, 600); };
+  ecard.querySelector("#eMove").onclick = () => { elMoving = !elMoving; placing = false; renderEl(); renderEcard(); syncCross(); };
+  ecard.querySelector("#eGo").onclick = () => goToPt(p);
+  ecard.querySelector("#eDup").onclick = () => {
+    const now = Date.now(), id = "p" + now.toString(36) + Math.random().toString(36).slice(2, 6);
+    const off = t.mount === "wall" ? [-p.nz * 0.3, p.nx * 0.3] : [0.6, 0];
+    const q = { ...strip(p), id, x: +(p.x + off[0]).toFixed(3), z: +(p.z + off[1]).toFixed(3), num: nextNum(p.type), created: now, updated: now };
+    q.room = roomFor(q.level, q.x, q.z); pts[id] = q; elSel = id; saveDoc(id, strip(q)); rebuildEl(); renderEcard(); renderElList();
+  };
+  ecard.querySelector("#eDel").onclick = () => {
+    if (ecard.dataset.confirm !== p.id) { ecard.dataset.confirm = p.id; ecard.querySelector("#eDel").textContent = "Tap again to delete"; return; }
+    ecard.dataset.confirm = ""; delete pts[p.id]; saveDoc(p.id, null, true); elSel = null; rebuildEl(); renderEcard(); renderEl();
+  };
+  ecard.querySelector("#eClose").onclick = () => { elSel = null; elMoving = false; highlightEl(); renderEcard(); renderElList(); };
+  // dimension lines in 3D
+  const y = t.mount === "ceiling" ? L.floor + Math.min(2.3, L.top - L.floor - 0.1) : L.floor + p.h / 1000;
+  ds.forEach(d => { const a = new THREE.Vector3(p.x, y, p.z), b = a.clone().add(new THREE.Vector3(d.dx * d.d, 0, d.dz * d.d)); if (d.d > 0.02) dimLine(a, b, fmt(d.d), elDims); });
+}
+function syncCross() {
+  document.getElementById("cross").style.display = (tapeOn || (elOn && (placing || elMoving))) && mode === "walk" && !isTouch ? "block" : "none";
+}
+function toggleEl() {
+  elOn = !elOn; document.getElementById("bEl").classList.toggle("on", elOn);
+  elEl.style.display = elOn ? "flex" : "none"; elGroups.upper.visible = elGroups.lower.visible = elOn; elDims.visible = elOn;
+  if (elOn && fitOn) toggleFit();
+  if (!elOn) { placing = false; elMoving = false; ecard.style.display = "none"; } else { renderEl(); renderEcard(); }
+  syncCross();
+}
+document.getElementById("bEl").onclick = toggleEl;
+// --- exports ---
+function rowsForExport() {
+  return Object.values(pts).sort((a, b) => (a.level < b.level ? 1 : a.level > b.level ? -1 : 0) || ET[a.type].tag.localeCompare(ET[b.type].tag) || a.num - b.num)
+    .map(p => ({ p, ds: distances(p) }));
+}
+const posText = ds => ds.map(d => `${d.label.replace(/^To |^From /, "")}: ${fmt(d.d)}`).join("; ");
+async function saveFile(name, data, okMsg) {
+  const dl = await claude.use("downloads");
+  if (!dl) { elStatus = "Downloads aren't available here"; renderElTop(); return; }
+  try { await dl.save({ filename: name, data }); elStatus = okMsg; } catch (e) { elStatus = e?.code === "declined" ? "Download cancelled" : "Download failed (" + (e?.code || "error") + ")"; }
+  renderElTop();
+}
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+function exportCsv() {
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Tag", "Item", "Floor", "Room", "Height mm", "Gangs", "Position", "Note", "x", "y"].join(",")];
+  rowsForExport().forEach(({ p, ds }) => lines.push([tagOf(p), ET[p.type].name, p.level, p.room, ET[p.type].mount === "ceiling" && p.type !== "pend" ? "ceiling" : p.h, p.gangs || "", posText(ds), p.note, p.x, p.z].map(q).join(",")));
+  saveFile(`Electrical layout ${today()}.csv`, lines.join("\n"), "CSV saved");
+}
+function loadJsPdf() {
+  if (window.jspdf) return Promise.resolve(window.jspdf);
+  return new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"; sc.onload = () => res(window.jspdf); sc.onerror = rej; document.head.appendChild(sc); });
+}
+async function exportPdf() {
+  if (!Object.keys(pts).length) { elStatus = "Place something first"; renderElTop(); return; }
+  elStatus = "Making the PDF…"; renderElTop();
+  let jsPDF; try { ({ jsPDF } = await loadJsPdf()); } catch (e) { elStatus = "Couldn't load the PDF maker"; renderElTop(); return; }
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a3" });
+  const W = 420, H = 297, M = 12, rows = rowsForExport();
+  // one scale for both floors so they match
+  let bx0 = 1e9, bz0 = 1e9, bx1 = -1e9, bz1 = -1e9;
+  Object.values(plan.levels).forEach(L => L.footprint.forEach(f => f.forEach(([x, z]) => { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); })));
+  bx0 -= 1.5; bx1 += 1.5; bz0 -= 1.5; bz1 += 1.5;
+  const areaW = W - 2 * M - 95, areaH = H - 2 * M - 18;
+  const scales = [50, 75, 100, 125, 150]; const sc = scales.find(s => (bx1 - bx0) * 1000 / s <= areaW && (bz1 - bz0) * 1000 / s <= areaH) || 200;
+  const k = 1000 / sc, X = x => M + (x - bx0) * k, Y = z => M + 14 + (z - bz0) * k;
+  const counts = {}; rows.forEach(({ p }) => counts[p.type] = (counts[p.type] || 0) + 1);
+  function poly(pts2, style) { if (pts2.length < 3) return; const segs = []; for (let i = 1; i < pts2.length; i++) segs.push([X(pts2[i][0]) - X(pts2[i - 1][0]), Y(pts2[i][1]) - Y(pts2[i - 1][1])]); doc.lines(segs, X(pts2[0][0]), Y(pts2[0][1]), [1, 1], style, true); }
+  function symbol(p, x, y) {
+    const t = ET[p.type]; doc.setDrawColor(0); doc.setLineWidth(0.25);
+    const c = new THREE.Color(t.col); doc.setFillColor(Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255));
+    if (p.type === "dl") { doc.circle(x, y, 1.6, "FD"); doc.line(x - 1.1, y - 1.1, x + 1.1, y + 1.1); doc.line(x - 1.1, y + 1.1, x + 1.1, y - 1.1); }
+    else if (p.type === "pend") { doc.circle(x, y, 2.4, "FD"); doc.circle(x, y, 1.1, "S"); }
+    else if (p.type === "smoke") { doc.circle(x, y, 1.8, "FD"); doc.setFontSize(5); doc.text("SA", x, y + 0.7, { align: "center" }); }
+    else if (p.type === "fan") { doc.circle(x, y, 2, "FD"); doc.line(x - 1.4, y, x + 1.4, y); doc.line(x, y - 1.4, x, y + 1.4); }
+    else if (t.tag === "S") { doc.circle(x, y, 1.1, "FD"); }
+    else if (t.tag === "P") { doc.rect(x - 1.6, y - 1, 3.2, 2, "FD"); }
+    else if (p.type === "data") { doc.triangle(x - 1.4, y + 1, x + 1.4, y + 1, x, y - 1.4, "FD"); }
+    else if (p.type === "tv") { doc.rect(x - 1.8, y - 1.2, 3.6, 2.4, "FD"); }
+    else { doc.circle(x, y, 1.4, "FD"); doc.line(x - 1.4, y, x + 1.4, y); }
+  }
+  ["upper", "lower"].forEach((lvl, pi) => {
+    if (pi) doc.addPage("a3", "landscape");
+    const L = plan.levels[lvl], mine = rows.filter(r => r.p.level === lvl);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(0);
+    doc.text(`Electrical layout - ${lvl === "upper" ? "Upper" : "Lower"} floor`, M, M + 6);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+    doc.text(`${document.title.replace(" - 3D walkthrough", "")} · ${today()} · ${mine.length} points · Scale 1:${sc} at A3 · heights in mm above finished floor`, M, M + 11);
+    // walls, windows, room names
+    doc.setDrawColor(60); doc.setFillColor(150, 150, 150); doc.setLineWidth(0.1);
+    L.walls.forEach(w => {   // outline + holes as one even-odd path, so a hole never paints over other walls
+      [w.outer, ...(w.holes || [])].forEach(r => { if (r.length < 3) return; doc.moveTo(X(r[0][0]), Y(r[0][1])); r.slice(1).forEach(q => doc.lineTo(X(q[0]), Y(q[1]))); doc.close(); });
+      doc.fillStrokeEvenOdd();
+    });
+    doc.setDrawColor(30, 136, 229); doc.setLineWidth(0.3);
+    L.openings.forEach(o => { if (!o.glass || o.door) return; const [x0, z0, x1, z1] = o.rect; if (o.axis === "x") doc.line(X(x0), Y((z0 + z1) / 2), X(x1), Y((z0 + z1) / 2)); else doc.line(X((x0 + x1) / 2), Y(z0), X((x0 + x1) / 2), Y(z1)); });
+    doc.setTextColor(120); doc.setFontSize(8);
+    const rnames = fit ? Object.values(fit.rooms).filter(r => r.level === lvl).map(r => ({ n: r.name, c: r.poly.reduce((a, q) => [a[0] + q[0] / r.poly.length, a[1] + q[1] / r.poly.length], [0, 0]) }))
+      : L.rooms.map(r => ({ n: r.name, c: r.centre }));
+    rnames.filter(r => !/covered|outdoor/i.test(r.n)).forEach(r => doc.text(r.n, X(r.c[0]), Y(r.c[1]), { align: "center" }));
+    // points
+    mine.forEach(({ p }) => {
+      const x = X(p.x), y = Y(p.z); symbol(p, x, y);
+      const t = ET[p.type], lab = tagOf(p) + (t.mount === "wall" ? " " + p.h : p.type === "pend" ? " @" + p.h : "") + (p.gangs > 1 ? ` ${p.gangs}g` : "");
+      const ox = t.mount === "wall" ? p.nx * 4.2 : 2.4, oy = t.mount === "wall" ? p.nz * 4.2 : -2.2;
+      doc.setTextColor(0); doc.setFontSize(6.5); doc.text(lab, x + ox, y + oy + 1, { align: t.mount === "wall" && Math.abs(p.nx) > .5 ? (p.nx > 0 ? "left" : "right") : "center" });
+    });
+    // north arrow + scale bar
+    const nx0 = W - M - 100, ny0 = H - M - 20;
+    doc.setDrawColor(0); doc.setLineWidth(0.4); doc.line(nx0, ny0, nx0, ny0 - 10); doc.triangle(nx0 - 2, ny0 - 7, nx0 + 2, ny0 - 7, nx0, ny0 - 11, "F");
+    doc.setTextColor(0); doc.setFontSize(9); doc.text("N", nx0, ny0 + 4, { align: "center" });
+    const sx = nx0 + 10; for (let i = 0; i < 5; i++) { doc.setFillColor(i % 2 ? 255 : 0); doc.rect(sx + i * k, ny0 - 2, k, 2, "FD"); }
+    doc.setFontSize(7); doc.text("0", sx, ny0 + 3); doc.text("5 m", sx + 5 * k, ny0 + 3, { align: "center" });
+    // legend
+    const lx = W - M - 88; let ly = M + 20;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text("Legend", lx, ly); doc.setFont("helvetica", "normal"); ly += 6;
+    Object.entries(ET).forEach(([key, t]) => {
+      const n = mine.filter(r => r.p.type === key).length; if (!n && !counts[key]) return;
+      symbol({ type: key }, lx + 3, ly - 1); doc.setFontSize(8); doc.setTextColor(0); doc.text(`${t.tag}  ${t.name}  ×${n}`, lx + 8, ly); ly += 6;
+    });
+    ly += 4; doc.setFontSize(7.5); doc.setTextColor(90);
+    doc.splitTextToSize("Tag shows the number and the height to centre in mm (wall items) or the bottom of the light (pendants). Downlights, smoke alarms and fans are on the ceiling. Full positions are in the schedule.", 84).forEach(l => { doc.text(l, lx, ly); ly += 3.6; });
+  });
+  // schedule
+  doc.addPage("a4", "portrait");
+  let y = 16; const cols = [[10, "Tag"], [22, "Item"], [62, "Floor / room"], [104, "Height"], [120, "Position (mm)"], [170, "Note"]];
+  const head = () => { doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(0); doc.text("Electrical schedule", 10, y); y += 7; doc.setFontSize(8); cols.forEach(([x, t]) => doc.text(t, x, y)); doc.setDrawColor(0); doc.line(10, y + 1.5, 200, y + 1.5); y += 6; doc.setFont("helvetica", "normal"); };
+  head();
+  rows.forEach(({ p, ds }) => {
+    const t = ET[p.type];
+    const cells = [tagOf(p), t.name + (p.gangs > 1 ? ` (${p.gangs}-gang)` : ""), `${p.level === "upper" ? "Upper" : "Lower"} · ${p.room}`,
+      t.mount === "ceiling" ? (p.type === "pend" ? `${p.h} (bottom)` : "ceiling") : String(p.h), posText(ds), p.note || ""];
+    const widths = [11, 39, 41, 15, 49, 30];
+    const wrapped = cells.map((c, i) => doc.splitTextToSize(String(c), widths[i]));
+    const hgt = Math.max(...wrapped.map(w => w.length)) * 3.4 + 1.6;
+    if (y + hgt > 287) { doc.addPage("a4", "portrait"); y = 16; head(); }
+    doc.setFontSize(7.5); doc.setTextColor(0);
+    wrapped.forEach((w, i) => w.forEach((line, j) => doc.text(line, cols[i][0], y + j * 3.4)));
+    doc.setDrawColor(210); doc.line(10, y + hgt - 2.4, 200, y + hgt - 2.4); y += hgt;
+  });
+  await saveFile(`Electrical layout ${today()}.pdf`, doc.output("arraybuffer"), "PDF saved");
+}
+// --- start: only where the page has a database (the private copy) ---
+(async () => {
+  if (!window.claude?.use) return;
+  edb = await claude.use("db"); if (!edb) return;
+  document.getElementById("bEl").style.display = "inline-block";
+  elStatus = "Loading…";
+  const timer = setTimeout(() => { elStatus = "Can't reach the saved layout yet"; renderElTop(); }, 10000);
+  edb.collection("elec").onSnapshot(snap => {
+    if (!snap.metadata.fromCache) clearTimeout(timer);
+    const next = {};
+    snap.docs.forEach(d => { const v = d.data(); if (v && ET[v.type]) next[d.id] = { ...v, id: d.id }; });
+    pts = next; if (!snap.metadata.fromCache && !snap.metadata.hasPendingWrites) elStatus = "Saved";
+    rebuildEl(); if (elOn) { renderElList(); renderElTop(); if (elSel && !pts[elSel]) { elSel = null; renderEcard(); } }
+  }, e => { clearTimeout(timer); elStatus = "Saving is off (" + (e?.code || "error") + ")"; renderElTop(); });
+})();
 
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
@@ -824,6 +1251,7 @@ function loop() {
   const c = document.getElementById("compass");
   const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
   c.style.transform = `rotate(${ang}rad)`;
+  if (ecard.style.display === "block") ecard.style.bottom = (document.querySelector(".bar").offsetHeight + 18) + "px";
   if (fcard.style.display === "block") fcard.style.bottom = (document.querySelector(".bar").offsetHeight + 18) + "px";
   // CSS2D labels ignore hidden parents, so mirror their parents' visibility
   scene.traverse(o => { if (o.isCSS2DObject) o.visible = isShown(o.parent); });
@@ -836,7 +1264,7 @@ fetch("plan.json").then(r => r.json()).then(j => {
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside</span>";
   setTimeout(() => hint.style.display = "none", 3500);
   fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
-  window.__wt = { THREE, camera, tapeClick, fitTap, toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
+  window.__wt = { THREE, camera, tapeClick, fitTap, elTap: n => elTap(n), getPts: () => pts, toggleEl: () => toggleEl(), setType: t => { ptype = t; placing = true; renderEl(); }, exportPdf: () => exportPdf(), distances: p => distances(p), toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
   loop();
 }).catch(err => { hint.textContent = "Couldn't load plan.json - " + err; });
 </script>
