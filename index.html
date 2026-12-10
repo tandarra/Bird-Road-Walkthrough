@@ -110,6 +110,7 @@
   <select id="sRoom"><option value="">Go to room…</option></select>
   <button id="bDims">Dimensions</button>
   <button id="bTape">Tape measure</button>
+  <button id="bFurn" class="on">Furniture</button>
   <button id="bFit" style="display:none">Fittings</button>
   <button id="bEl" style="display:none">Electrical</button>
   <button id="bDone" style="display:none">Done</button>
@@ -168,7 +169,13 @@ const M = {
   ground: new THREE.MeshStandardMaterial({ color: 0x7fa65a, roughness: 1 }),
   tape: new THREE.LineBasicMaterial({ color: 0xe53935, depthTest: false }),
   dim: new THREE.LineBasicMaterial({ color: 0xffb300, depthTest: false }),
+  furn: new THREE.MeshStandardMaterial({ color: 0xd9cbb4, roughness: .85 }),
+  bed: new THREE.MeshStandardMaterial({ color: 0xeee7da, roughness: .9 }),
+  rug: new THREE.MeshStandardMaterial({ color: 0xb9a68b, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+  furnLine: new THREE.LineBasicMaterial({ color: 0x6d5f4b }),
 };
+const furnGroups = { upper: new THREE.Group(), lower: new THREE.Group() };
+let furnOn = true;
 
 // pale, clearly different floor colours (blue and red dimension lines stay readable on all of them)
 const ROOM_COLOURS = [0xf2d58c, 0xa8d8b4, 0xaecbef, 0xefb3c6, 0xcdbcea, 0xa9e0da, 0xf2c39b,
@@ -248,6 +255,21 @@ function build() {
     });
     // porch piers run from the ground up to the upper top plate
     if (name === "upper") L.columns.forEach(c => extrude(c, [], plan.levels.lower.floor, top, M.pier, G));
+    // furniture mock-up from the concept drawings: a block at a typical height with the drawn linework on top
+    G.add(furnGroups[name]);
+    (L.furniture || []).forEach(fu => {
+      const h = Math.max(fu.h, 0.01), mat = fu.kind === "rug" ? M.rug : fu.kind === "bed" ? M.bed : M.furn;
+      const g = new THREE.ExtrudeGeometry(shapeFrom(fu.poly), { depth: h, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2); g.translate(0, f + 0.002, 0);
+      const mesh = new THREE.Mesh(g, mat); mesh.castShadow = fu.kind !== "rug"; mesh.receiveShadow = true;
+      furnGroups[name].add(mesh);
+      if (fu.lines && fu.lines.length && fu.kind !== "rug") {
+        const pos = new Float32Array(fu.lines.length * 6), y = f + h + 0.006;
+        fu.lines.forEach((l, k) => pos.set([l[0], y, l[1], l[2], y, l[3]], k * 6));
+        const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        furnGroups[name].add(new THREE.LineSegments(lg, M.furnLine));
+      }
+    });
     // room labels
     L.rooms.forEach((r, i) => {
       r.level = name; r.idx = i;
@@ -564,7 +586,7 @@ function move(dt) {
 }
 
 // keyboard + mouse (desktop)
-addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyE" && edb) toggleEl(); });
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyU") toggleFurn(); if (e.code === "KeyE" && edb) toggleEl(); });
 addEventListener("keyup", e => { keys[e.code] = false; });
 renderer.domElement.addEventListener("click", e => {
   if (isTouch) return;
@@ -838,6 +860,8 @@ function toggleFit() {
   syncFitVis();
 }
 document.getElementById("bFit").onclick = toggleFit;
+function toggleFurn() { furnOn = !furnOn; furnGroups.upper.visible = furnGroups.lower.visible = furnOn; document.getElementById("bFurn").classList.toggle("on", furnOn); }
+document.getElementById("bFurn").onclick = toggleFurn;
 let lastFitRoom = null;
 setInterval(() => { if (fitOn && roomOnly) { const r = roomNow(); if (r !== lastFitRoom) { lastFitRoom = r; renderFitPanel(); syncFitVis(); } } }, 500);
 
@@ -872,8 +896,8 @@ function saveDoc(id, data, del = false) {
 const ceilMM = lvl => Math.round((plan.levels[lvl].top - plan.levels[lvl].floor) * 1000);
 const tagOf = p => ET[p.type].tag + p.num;
 function roomFor(lvl, x, z) {
-  if (fit) { const r = Object.entries(fit.rooms).find(([, r]) => r.level === lvl && inPoly(x, z, r.poly)); if (r) return r[1].name; }
-  const r = roomAt(x, z, lvl); return r ? r.name : (lvl === "upper" ? "Outside, upper" : "Outside, lower");
+  const r = roomAt(x, z, lvl); if (r) return r.name;
+  return lvl === "upper" ? "Outside, upper" : "Outside, lower";
 }
 function nextNum(type) {
   const t = ET[type].tag; let m = 0;

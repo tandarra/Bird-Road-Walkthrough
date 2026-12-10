@@ -2,7 +2,7 @@
 
 An interactive 3D walkthrough of a two-storey house concept plan.
 
-**[▶ Open the walkthrough](https://tandarra.github.io/Bird-Road-Walkthrough/)**
+**[▶ Open the walkthrough](https://tandarra.github.io/Bird-Road-Walkthrough/)** - includes a furniture mock-up (Furniture button).
 
 - **Walk** - go inside. Phone: left thumb moves, right thumb looks. Desktop: click, then WASD / arrows and the mouse.
 - **Go to room** - jump into any room.
