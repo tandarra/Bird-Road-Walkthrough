@@ -43,6 +43,19 @@
   .joy { position: fixed; bottom: 90px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); display: none; z-index: 4; pointer-events: none; }
   .joy i { position: absolute; left: 35px; top: 35px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.5); }
   #compass { position: fixed; right: 12px; bottom: 80px; width: 44px; height: 44px; border-radius: 50%; background: var(--bg); z-index: 4; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--acc); }
+  #xr { position: fixed; left: 10px; top: max(10px, env(safe-area-inset-top)); width: min(320px, 46vw); max-height: 70vh; display: none; flex-direction: column; background: var(--bg); border-radius: 12px; z-index: 6; overflow: hidden; font-size: 13px; }
+  #xr .top { padding: 8px 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.1); }
+  #xr .rows { overflow: auto; padding: 4px 0; }
+  #xr .row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; user-select: none; }
+  #xr .row:hover { background: #fff1; }
+  #xr .row.off { opacity: .38; }
+  #xr .row i { width: 22px; height: 6px; border-radius: 3px; flex: none; }
+  #xr .row span { flex: 1; }
+  #xr .row b { font-weight: 600; color: var(--muted); font-size: 12px; }
+  #xr .note { padding: 6px 10px 9px; color: var(--muted); font-size: 11.5px; line-height: 1.35; border-top: 1px solid rgba(255,255,255,.1); }
+  #xr button { background: #fff2; color: var(--fg); border: 0; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+  #xr button.on { background: var(--acc); color: #111; }
+  .lbl.xr { font-size: 11px; background: rgba(10,14,18,.82); border: 1px solid rgba(255,255,255,.25); }
   #fit { position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); width: min(330px, 46vw); max-height: 62vh; display: none; flex-direction: column; background: var(--bg); border-radius: 12px; z-index: 6; overflow: hidden; }
   #fit .top { padding: 8px 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.1); }
   #fit input[type=search] { flex: 1; min-width: 90px; background: #0007; color: var(--fg); border: 1px solid #fff3; border-radius: 8px; padding: 5px 8px; font: inherit; }
@@ -108,6 +121,7 @@
 <div id="compass">N</div>
 <div class="joy" id="joyL"><i></i></div>
 <div id="fit"></div>
+<div id="xr"></div>
 <div id="el"></div>
 <div id="ecard"></div>
 <div id="fcard"></div>
@@ -120,6 +134,7 @@
   <button id="bTape">Tape measure</button>
   <button id="bFurn" class="on">Furniture</button>
   <button id="bFit" style="display:none">Fittings</button>
+  <button id="bXray" style="display:none" title="See through the walls to the services (key R)">X-ray</button>
   <button id="bEl" style="display:none">Electrical</button>
   <button id="bDone" style="display:none">Done</button>
   <select id="sFloor" title="Downstairs floors (not decided yet)"><option value="concrete">Downstairs: polished concrete</option><option value="oak-grey">Downstairs: oak</option></select>
@@ -1604,6 +1619,7 @@ function buildFittings() {
     const m = markerFor(itemsById[u.id], u); fitGroups[u.level].add(m); fitMeshes.push(m); u.mesh = m;
   });
   document.getElementById("bFit").style.display = "inline-block";
+  document.getElementById("bXray").style.display = "inline-block";
   setTimeout(() => { try { refreshLights(); } catch (e) {} }, 0);
   renderFitPanel(); syncFitVis();
 }
@@ -2396,6 +2412,250 @@ document.getElementById("sFloor").onchange = e => {      // compare the two down
 };
 setInterval(() => { if (night) assignPool(); }, 300);
 
+
+// ---------- X-ray: see-through building with the services runs (private page: built from fittings.json + the electrical layout) ----------
+// Draft, schematic routes for planning only: cables go up / down the walls into the ceiling space (lower floor: the
+// floor void between levels; upper floor: the roof space) and back to the switchboard / network rack; water pipes run
+// in the floor void from the pump and cylinder; waste falls below the slab (upper wet areas by a stack) to one drain
+// out to the wastewater plant; heat pumps go straight out through the nearest outside wall to an outdoor unit.
+const SVC = [
+  { k: "power",  name: "Power - sockets, appliances, plant", col: 0xff7a00, r: .012 },
+  { k: "light",  name: "Lighting and switches",              col: 0xffd600, r: .012 },
+  { k: "data",   name: "Data / network / TV / Wi-Fi",        col: 0x22c55e, r: .012 },
+  { k: "cctv",   name: "CCTV cameras (PoE)",                 col: 0xa855f7, r: .012 },
+  { k: "alarm",  name: "Smoke / heat / CO alarms",           col: 0xff3d9a, r: .010 },
+  { k: "cold",   name: "Cold water",                         col: 0x2f7cf6, r: .016 },
+  { k: "hot",    name: "Hot water",                          col: 0xef2b2b, r: .016 },
+  { k: "waste",  name: "Waste and drainage",                 col: 0x8b5a2b, r: .035 },
+  { k: "vent",   name: "Ventilation ducts (HRV, fans, hood)", col: 0x93a8bd, r: .05 },
+  { k: "refrig", name: "Heat pump pipework + outdoor units", col: 0x00d1e0, r: .014 },
+];
+const xrEl = document.getElementById("xr");
+const xrGroups = { upper: new THREE.Group(), lower: new THREE.Group() };
+groups.upper.add(xrGroups.upper); groups.lower.add(xrGroups.lower);
+xrGroups.upper.visible = xrGroups.lower.visible = false;
+let xrOn = false, xrStats = {}, xrBuilt = false;
+const xrShow = {}; SVC.forEach(s => xrShow[s.k] = true);
+try { Object.assign(xrShow, JSON.parse(localStorage.getItem("wt-xr") || "{}")); } catch (e) {}
+const xrMats = {}; SVC.forEach(s => xrMats[s.k] = new THREE.MeshBasicMaterial({ color: s.col }));
+const xrUnitMat = new THREE.MeshStandardMaterial({ color: 0xd9dde1, roughness: .6 });
+const xrCyl = new THREE.CylinderGeometry(1, 1, 1, 8);
+
+function itemSys(it) {   // which services a schedule item needs; the flag marks the generic kinds the electrical layout replaces
+  const d = it.description.toLowerCase(), c = it.category, N = false;
+  if (c === "Lighting") return [["light", /^downlight/.test(d)]];
+  if (c === "Switches and power") { if (/cable|sundries/.test(d)) return []; if (/switch/.test(d)) return [["light", true]]; return [["power", /power point \(gpo\)/.test(d)]]; }
+  if (c === "Data and AV") { if (/cable/.test(d)) return []; return [["data", /^data point|^tv point/.test(d)]]; }
+  if (c === "Safety and security") {
+    if (/camera/.test(d)) return [["cctv", N]];
+    if (/smoke|heat alarm|carbon/.test(d)) return [["alarm", /smoke/.test(d)]];
+    if (/keypad|doorbell|intercom/.test(d)) return [["data", N], ["alarm", N]];
+    return [];
+  }
+  if (c === "Heating and ventilation") {
+    if (/high-wall/.test(d)) return [["power", N], ["refrig", N]];
+    if (/extract/.test(d)) return [["power", N], ["vent", true]];
+    if (/ceiling fan|electric fireplace|underfloor|outdoor ceiling/.test(d)) return [["power", N]];
+    return [];
+  }
+  if (c === "Kitchen appliances") {
+    if (/rangehood/.test(d)) return [["power", N], ["vent", N]];
+    if (/fridge/.test(d)) return [["power", N], ["cold", N]];
+    if (/dishwasher/.test(d)) return [["power", N], ["cold", N], ["waste", N]];
+    return [["power", N]];
+  }
+  if (c === "Laundry") {
+    if (/taps/.test(d)) return [["hot", N], ["cold", N]];
+    if (/washing machine/.test(d)) return [["power", N], ["waste", N]];
+    if (/dryer/.test(d)) return [["power", N]];
+    if (/tub/.test(d)) return [["waste", N]];
+    if (/mixer/.test(d)) return [["hot", N], ["cold", N]];
+    return [];
+  }
+  if (c === "Sanitaryware") return /toilet/.test(d) ? [["cold", N], ["waste", N]] : [["waste", N]];
+  if (c === "Tapware") { if (/hose/.test(d)) return [["cold", N]]; if (/filtered|boiling/.test(d)) return [["cold", N], ["power", N]]; return [["hot", N], ["cold", N]]; }
+  if (c === "Plant and services") return /inverter|pump|cylinder/.test(d) ? [["power", N]] : [];
+  return [];
+}
+const ETSYS = { sw: ["light"], dl: ["light"], pend: ["light"], wl: ["light"], ext: ["light"], gpo1: ["power"], gpo2: ["power"], usb: ["power"],
+  data: ["data"], tv: ["data"], smoke: ["alarm"], fan: ["power", "vent"] };
+function xrRoom(lvl, x, z) {
+  const R = plan.levels[lvl].rooms; let i = R.findIndex(r => inPoly(x, z, r.poly));
+  if (i < 0) { let b = 1e9; R.forEach((r, j) => { const d = (r.centre[0] - x) ** 2 + (r.centre[1] - z) ** 2; if (d < b) { b = d; i = j; } }); }
+  return lvl + "|" + i;
+}
+function xrDevices() {
+  const out = [], layoutHas = new Set();
+  Object.values(pts || {}).forEach(p => {             // Kurt's electrical layout is the design: it wins over the schedule's allowances, room by room
+    const ss = ETSYS[p.type]; if (!ss || !plan.levels[p.level]) return;
+    const room = xrRoom(p.level, p.x, p.z), L = plan.levels[p.level];
+    ss.forEach(s => { layoutHas.add(room + "|" + s); out.push({ s, level: p.level, x: p.x, z: p.z, y: L.floor + (p.h || 300) / 1000, room }); });
+  });
+  if (fit) fit.positions.forEach(u => {
+    const it = itemsById[u.id]; if (!it || !plan.levels[u.level]) return;
+    const room = xrRoom(u.level, u.x, u.y), L = plan.levels[u.level];
+    itemSys(it).forEach(([s, generic]) => {
+      if (generic && layoutHas.has(room + "|" + s)) return;
+      out.push({ s, level: u.level, x: u.x, z: u.y, y: L.floor + (u.h > 0 ? u.h : 300) / 1000, room, id: u.id });
+    });
+  });
+  return out;
+}
+function xrHub(id, fb) {
+  const u = fit?.positions.find(p => p.id === id);
+  return u ? { x: u.x, z: u.y, level: u.level, y: plan.levels[u.level].floor + (u.h > 0 ? u.h : 600) / 1000 } : fb;
+}
+function xrOutside(lvl, x, z) {     // nearest point on the outside wall line, and a point 0.45 m beyond it
+  let best = null, bd = 1e9;
+  plan.levels[lvl].footprint.forEach(fp => fp.forEach((a, i) => {
+    const b = fp[(i + 1) % fp.length], dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1e-9;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L2)), px = a[0] + t * dx, pz = a[1] + t * dz;
+    const d = (px - x) ** 2 + (pz - z) ** 2; if (d < bd) { bd = d; best = [px, pz]; }
+  }));
+  let ox = best[0] - x, oz = best[1] - z; const n = Math.hypot(ox, oz) || 1; ox /= n; oz /= n;
+  return { wall: best, out: [best[0] + ox * .45, best[1] + oz * .45] };
+}
+function xrBuild() {
+  [xrGroups.upper, xrGroups.lower].forEach(g => { while (g.children.length) { const c = g.children.pop(); if (c.isInstancedMesh) c.dispose(); } });
+  const LO = plan.levels.lower, UP = plan.levels.upper, mid = LO.top, roof = UP.top, slab = LO.floor - .3;
+  const segs = {}; SVC.forEach(s => segs[s.k] = new Map());
+  const add = (s, a, b) => {
+    if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < .012) return;
+    const k1 = [...a, ...b].map(v => v.toFixed(2)).join(","), k2 = [...b, ...a].map(v => v.toFixed(2)).join(",");
+    if (!segs[s].has(k1) && !segs[s].has(k2)) segs[s].set(k1, [a, b]);
+  };
+  const path = (s, list) => { for (let i = 1; i < list.length; i++) add(s, list[i - 1], list[i]); };
+  const Lr = (s, a, b) => path(s, [a, [b[0], a[1], a[2]], [b[0], a[1], b[2]], b]);          // along x, then z, then up / down
+  const MID = { cold: .03, hot: .055, waste: .015, power: .09, light: .12, data: .15, alarm: .18, cctv: .21, vent: .255 };
+  const ROOF = { power: .10, light: .15, data: .20, alarm: .25, cctv: .30, vent: .45 };
+  const vy = (s, lvl) => (lvl === "upper" && ROOF[s] != null) ? roof + ROOF[s] : mid + MID[s];
+  const mech = LO.rooms.find(r => /mechanical/i.test(r.name)), mc = mech ? mech.centre : [5, 1];
+  const fb = { x: mc[0], z: mc[1], level: "lower", y: LO.floor + 1.2 };
+  const HUB = { board: xrHub("I-0287", fb), rack: xrHub("I-0288", fb), cyl: xrHub("I-0289", fb), pump: xrHub("I-0290", fb) };
+  const hubOf = { power: HUB.board, light: HUB.board, alarm: HUB.board, data: HUB.rack, cctv: HUB.rack, cold: HUB.pump, hot: HUB.cyl };
+  let zmin = 1e9; LO.footprint.forEach(fp => fp.forEach(p => zmin = Math.min(zmin, p[1])));
+  const exit = [HUB.pump.x, slab, zmin - 1.2];
+  const labels = [];
+  const devs = xrDevices(), byRoom = {};
+  devs.forEach(d => (byRoom[d.s + "|" + d.room] ||= []).push(d));
+  Object.entries(byRoom).forEach(([key, D]) => {
+    const s = D[0].s, lvl = D[0].level;
+    if (s === "refrig") {                                // straight out through the nearest outside wall, down to an outdoor unit
+      D.forEach(d => { const o = xrOutside(lvl, d.x, d.z), gy = LO.floor + .62;
+        path(s, [[d.x, d.y, d.z], [o.out[0], d.y, o.out[1]], [o.out[0], gy, o.out[1]]]);
+        labels.push(["unit", o.out[0], o.out[1], lvl]); });
+      return;
+    }
+    if (s === "vent") {                                  // extract fans and the rangehood: duct to the nearest outside wall
+      D.forEach(d => { const V = vy(s, lvl), o = xrOutside(lvl, d.x, d.z);
+        path(s, [[d.x, d.y, d.z], [d.x, V, d.z], [o.wall[0], V, o.wall[1]], [o.out[0], V, o.out[1]]]); });
+      return;
+    }
+    const V = s === "waste" ? (lvl === "upper" ? mid + MID.waste : slab) : vy(s, lvl);
+    const jx = D.reduce((a, d) => a + d.x, 0) / D.length, jz = D.reduce((a, d) => a + d.z, 0) / D.length, J = [jx, V, jz];
+    D.forEach(d => { path(s, [[d.x, s === "waste" ? plan.levels[lvl].floor + .05 : d.y, d.z], [d.x, V, d.z]]); Lr(s, [d.x, V, d.z], J); });
+    if (s === "waste") {
+      if (lvl === "upper") { path(s, [J, [jx, slab, jz]]); Lr(s, [jx, slab, jz], exit); labels.push(["stack", jx, jz, "lower"]); }
+      else Lr(s, J, exit);
+      return;
+    }
+    const H = hubOf[s], Vm = vy(s, "lower");
+    if (lvl === "upper" && ROOF[s] != null) { Lr(s, J, [H.x, V, H.z]); path(s, [[H.x, V, H.z], [H.x, Vm, H.z]]); }   // the service riser
+    else Lr(s, J, [H.x, Vm, H.z]);
+    path(s, [[H.x, Vm, H.z], [H.x, H.y, H.z]]);
+  });
+  // HRV: unit in the roof space, supply to the living rooms and bedrooms, extract from the wet rooms, plus fresh air / exhaust
+  const ub = UP.footprint.flat(); const hx = (Math.min(...ub.map(p => p[0])) + Math.max(...ub.map(p => p[0]))) / 2;
+  const hz = (Math.min(...ub.map(p => p[1])) + Math.max(...ub.map(p => p[1]))) / 2, VU = roof + ROOF.vent, HV = [hx, VU, hz];
+  const ventRooms = /bed|lounge|living|theatre|office|library|bath|wc|ensuite|laundry/i;
+  ["upper", "lower"].forEach(lvl => plan.levels[lvl].rooms.forEach(r => {
+    if (!ventRooms.test(r.name) || r.area < 2) return;
+    const [cx, cz] = r.centre;
+    if (lvl === "upper") { path("vent", [[cx, ceilingAt("upper", cx, cz), cz], [cx, VU, cz]]); Lr("vent", [cx, VU, cz], HV); }
+    else { const Vm = mid + MID.vent; path("vent", [[cx, mid, cz], [cx, Vm, cz]]); Lr("vent", [cx, Vm, cz], [HUB.board.x + .3, Vm, HUB.board.z]);
+      path("vent", [[HUB.board.x + .3, Vm, HUB.board.z], [HUB.board.x + .3, VU, HUB.board.z]]); Lr("vent", [HUB.board.x + .3, VU, HUB.board.z], HV); }
+  }));
+  [-1, 1].forEach(sg => { const o = xrOutside("upper", hx + sg * .3, hz); path("vent", [[hx + sg * .3, VU, hz], [hx + sg * .3, VU, o.wall[1]], [o.out[0], VU, o.out[1]]]); });
+  // draw: one instanced mesh of tubes per service per floor
+  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), v = new THREE.Vector3();
+  xrStats = {};
+  SVC.forEach(S => {
+    const list = [...segs[S.k].values()]; let len = 0;
+    const per = { upper: [], lower: [] };
+    list.forEach(([a, b]) => { len += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); per[(a[1] + b[1]) / 2 > mid + .35 ? "upper" : "lower"].push([a, b]); });
+    xrStats[S.k] = { len, n: devs.filter(d => d.s === S.k).length };
+    Object.entries(per).forEach(([lvl, L]) => {
+      if (!L.length) return;
+      const im = new THREE.InstancedMesh(xrCyl, xrMats[S.k], L.length + L.length);   // tubes, plus a ball at each joint
+      let i = 0;
+      L.forEach(([a, b]) => {
+        const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), dir = B.clone().sub(A), l = dir.length();
+        q.setFromUnitVectors(up, dir.normalize());
+        m4.compose(A.clone().add(B).multiplyScalar(.5), q, v.set(S.r, l + S.r * 1.2, S.r)); im.setMatrixAt(i++, m4);
+        m4.compose(B, q.identity(), v.set(S.r * 1.25, S.r * 2.4, S.r * 1.25)); im.setMatrixAt(i++, m4);
+      });
+      im.count = i; im.userData.svc = S.k; im.frustumCulled = false; xrGroups[lvl].add(im);
+    });
+  });
+  // plant and end points, labelled
+  const box = (lvl, x, y, z, w, h, d) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), xrUnitMat); b.position.set(x, y + h / 2, z); b.userData.svc = "refrig"; xrGroups[lvl].add(b); return b; };
+  labels.filter(l => l[0] === "unit").forEach(([, x, z, lvl]) => { const b = box("lower", x, LO.floor, z, .8, .6, .32); b.userData.svc = "refrig"; });
+  const tag = (txt, x, y, z, lvl, svc) => { const o = label(txt, "xr", new THREE.Vector3(x, y, z), xrGroups[lvl]); o.userData.svc = svc; };
+  tag("Switchboard", HUB.board.x, HUB.board.y + .35, HUB.board.z, "lower", "power");
+  tag("Network rack", HUB.rack.x, HUB.rack.y + .6, HUB.rack.z, "lower", "data");
+  tag("Hot water cylinder", HUB.cyl.x, HUB.cyl.y + 1.3, HUB.cyl.z, "lower", "hot");
+  tag("Water pump", HUB.pump.x, HUB.pump.y + .3, HUB.pump.z, "lower", "cold");
+  tag("To the wastewater plant", exit[0], exit[1] + .4, exit[2], "lower", "waste");
+  box("upper", hx - .45, VU - .2, hz, .9, .4, .6).userData.svc = "vent";
+  tag("HRV unit (roof space)", hx, VU + .4, hz, "upper", "vent");
+  labels.filter(l => l[0] === "stack").forEach(([, x, z]) => tag("Waste stack", x, mid - .4, z, "lower", "waste"));
+  xrBuilt = true; xrSync();
+}
+function xrSync() {
+  [xrGroups.upper, xrGroups.lower].forEach(g => { g.visible = xrOn; g.children.forEach(c => c.visible = xrShow[c.userData.svc] !== false); });
+}
+// see-through building: swap every building / furniture material for a faint copy (services and markers keep theirs)
+const ghostCache = new Map(), ghostSet = new WeakSet();
+function ghostOf(mat) {
+  if (Array.isArray(mat)) return mat.map(ghostOf);
+  if (ghostSet.has(mat)) return mat;
+  let g = ghostCache.get(mat.uuid);
+  if (!g) { g = mat.clone(); g.transparent = true; g.opacity = Math.min(mat.opacity ?? 1, mat === M.ground ? .35 : .09); g.depthWrite = false; ghostCache.set(mat.uuid, g); ghostSet.add(g); }
+  return g;
+}
+function ghostAll(on) {
+  const skip = new Set([xrGroups.upper, xrGroups.lower, fitGroups.upper, fitGroups.lower, elGroups.upper, elGroups.lower, glows, tapeMarkers]);
+  const walk = o => {
+    if (skip.has(o)) return;
+    if (o.isMesh && !o.isInstancedMesh) {
+      const cur = o.material, isG = Array.isArray(cur) ? cur.every(m => ghostSet.has(m)) : ghostSet.has(cur);
+      if (on) { if (!isG) o.userData.mat0 = cur; o.material = ghostOf(o.userData.mat0 || cur); o.castShadow = false; }
+      else if (o.userData.mat0) { if (isG) o.material = o.userData.mat0; delete o.userData.mat0; o.castShadow = true; }
+    }
+    o.children.forEach(walk);
+  };
+  walk(scene);
+}
+function renderXr() {
+  const f = n => n >= 10 ? Math.round(n) : n.toFixed(1);
+  xrEl.innerHTML = `<div class="top"><b>X-ray</b> <span class="sub" style="color:var(--muted)">services, draft routes</span>
+    <span style="flex:1"></span><button id="xAll">All</button><button id="xNone">None</button><button id="xRe" title="Redraw after moving fittings or editing the electrical layout">Redraw</button></div>
+    <div class="rows">${SVC.map(s => `<div class="row ${xrShow[s.k] ? "" : "off"}" data-k="${s.k}"><i style="background:#${s.col.toString(16).padStart(6, "0")}"></i><span>${esc(s.name)}</span><b>${xrStats[s.k] ? `~${f(xrStats[s.k].len)} m` : ""}</b></div>`).join("")}</div>
+    <div class="note">Schematic first pass to plan from: cables rise into the ceiling space (upstairs: roof space; downstairs: the floor between levels) and run back to the switchboard / rack through a service riser; water runs in the floor between levels; waste falls below the slab to one drain. Lengths are rough, for ordering and budget only. Plant sits in the mechanical room.</div>`;
+  xrEl.querySelectorAll(".row").forEach(el => el.onclick = () => { xrShow[el.dataset.k] = !xrShow[el.dataset.k]; xrSave(); renderXr(); xrSync(); });
+  xrEl.querySelector("#xAll").onclick = () => { SVC.forEach(s => xrShow[s.k] = true); xrSave(); renderXr(); xrSync(); };
+  xrEl.querySelector("#xNone").onclick = () => { SVC.forEach(s => xrShow[s.k] = false); xrSave(); renderXr(); xrSync(); };
+  xrEl.querySelector("#xRe").onclick = () => { xrBuild(); renderXr(); };
+}
+function xrSave() { try { localStorage.setItem("wt-xr", JSON.stringify(xrShow)); } catch (e) {} }
+function toggleXray() {
+  xrOn = !xrOn; document.getElementById("bXray").classList.toggle("on", xrOn);
+  if (xrOn) { xrBuild(); renderXr(); }
+  ghostAll(xrOn); xrEl.style.display = xrOn ? "flex" : "none"; xrSync();
+}
+document.getElementById("bXray").onclick = toggleXray;
+addEventListener("keydown", e => { if (e.code === "KeyR" && fit && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) toggleXray(); });
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 function loop() {
@@ -2418,7 +2678,7 @@ fetch("plan.json").then(r => r.json()).then(j => {
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside" + (isTouch ? "" : " · WASD to move around") + "</span>";
   setTimeout(() => hint.style.display = "none", 3500);
   fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
-  window.__wt = { THREE, camera, tapeClick, fitTap, elTap: n => elTap(n), getPts: () => pts, toggleEl: () => toggleEl(), setType: t => { ptype = t; placing = true; renderEl(); }, exportPdf: () => exportPdf(), distances: p => distances(p), toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
+  window.__wt = { THREE, camera, tapeClick, fitTap, elTap: n => elTap(n), getPts: () => pts, toggleEl: () => toggleEl(), setType: t => { ptype = t; placing = true; renderEl(); }, exportPdf: () => exportPdf(), distances: p => distances(p), toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); }, toggleXray, xrStats: () => xrStats };   // used by automated tests
   loop();
 }).catch(err => { hint.textContent = "Couldn't load plan.json - " + err; });
 </script>
