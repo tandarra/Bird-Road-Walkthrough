@@ -765,13 +765,14 @@ function bookRow(g, x0, x1, y, z, depth, seed) {      // a shelf of books of var
     b.castShadow = false; x += t + .002;
   }
 }
-function shelvesUnit(g, x0, x1, z0, z1, y0, y1, seed, along = "x") {   // open shelving block between two corners, books on each shelf
+function shelvesUnit(g, x0, x1, z0, z1, y0, y1, seed, led = false) {   // open shelving block between two corners, books on each shelf
   const W = x1 - x0, D = z1 - z0, t = .025, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   fbox(g, W, y1 - y0, .015, cx, y0, z0 + .0075, FM.robeWood);                     // back
   const n = Math.max(1, Math.round(W / .6));
   for (let i = 0; i <= n; i++) fbox(g, t, y1 - y0, D, x0 + t / 2 + (W - t) * i / n, y0, cz, FM.robeWood);
   for (let y = y0, k = 0; y <= y1 - .02; y += .32, k++) {
     fbox(g, W, t, D, cx, y, cz, FM.robeWood);
+    if (led && y > y0 + .1) fbox(g, W - .04, .006, .012, cx, y - .007, z1 - .03, FM.led);   // warm LED strip under the shelf front
     if (y + .3 < y1) for (let i = 0; i < n; i++) bookRow(g, x0 + t + (W - t) * i / n, x0 + (W - t) * (i + 1) / n, y + t, cz + .01, D - .04, seed + k * 7 + i * 3);
   }
   fbox(g, W, t, D, cx, y1 - t, cz, FM.robeWood);
@@ -788,15 +789,22 @@ Object.assign(FURN, {
     const alcoveTop = 1.5;
     fbox(g, w, alcoveTop - .52, .02, 0, .52, zb - .01, FM.robeFront);              // lined back of the alcove
     fbox(g, w, .04, nd, 0, alcoveTop, zb - nd / 2, FM.robeWood);                   // alcove head
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.035, 12, 8), FM.globe); lamp.position.set(0, alcoveTop - .05, zb - .25); g.add(lamp);
+    fbox(g, w - .08, .008, .015, 0, alcoveTop - .01, zf + .03, FM.led);           // cove LED along the alcove head
+    [-1, 1].forEach(s => {                                                         // brass swing-arm reading lights on the alcove ends
+      const x = s * (w / 2 - .02);
+      fbox(g, .02, .1, .06, x - s * .01, .95, zb - .3, FM.brass);                  // wall plate
+      const arm = fbox(g, .26, .012, .012, x - s * .14, 1.0, zb - .3, FM.brass); arm.rotation.y = s * .5;
+      const sh = fcyl(g, .035, .06, .1, x - s * .26, .92, zb - .38, FM.brass, 16, 1, 1, true);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(.025, 10, 8), FM.globe); bulb.position.set(x - s * .26, .93, zb - .38); g.add(bulb);
+    });
     const top = new THREE.Group(); top.position.set(0, 0, zb - .175); top.rotation.y = Math.PI; g.add(top);   // back to the wall
-    shelvesUnit(top, -w / 2, w / 2, -.175, .175, alcoveTop + .04, H, 3);           // shelves over the nook
+    shelvesUnit(top, -w / 2, w / 2, -.175, .175, alcoveTop + .04, H, 3, true);     // shelves over the nook, lit
     // floor-to-ceiling shelves down both side walls, from the nook to the opening
     [-1, 1].forEach(s => {
       const sub = new THREE.Group(); g.add(sub);
       const L = zf + d / 2 - .05;                                                 // run length along z
       sub.position.set(s * (w / 2 - sd / 2), 0, (zf - d / 2 + .05) / 2); sub.rotation.y = -s * Math.PI / 2;   // back against the side wall
-      shelvesUnit(sub, -L / 2, L / 2, -sd / 2, sd / 2, 0, H, s > 0 ? 11 : 29);
+      shelvesUnit(sub, -L / 2, L / 2, -sd / 2, sd / 2, 0, H, s > 0 ? 11 : 29, true);
     });
     g.userData.ceilingish = true;
   },
@@ -816,6 +824,54 @@ Object.assign(FURN, {
     });
     g.traverse(o => { if (o.isMesh) o.castShadow = false; });
     g.userData.ceiling = true; ceilingParts.push(g);
+  },
+});
+// ---- showers: tiled base, frameless glass (with an opening or a hinged door), rain head, mixer, LED niche ----
+Object.assign(FURN, {
+  showerbox(g, w, d, fu) {
+    const H = 2.0, c = fu.ceil || 2.45;
+    fbox(g, w, .006, d, 0, 0, 0, FM.tile);
+    // side helpers: a side's line and its along-axis; offsets run from -half to +half along the side
+    const side = s => ({ "x+": { ax: "z", at: w / 2, half: d / 2 }, "x-": { ax: "z", at: -w / 2, half: d / 2 },
+                         "z+": { ax: "x", at: d / 2, half: w / 2 }, "z-": { ax: "x", at: -d / 2, half: w / 2 } })[s];
+    const panel = (s, a, b, mat, y0 = 0, h = H, t = .01) => {
+      if (b - a < .02) return null; const S = side(s), m = (a + b) / 2;
+      return S.ax === "x" ? fbox(g, b - a, h, t, m, y0, S.at, mat) : fbox(g, t, h, b - a, S.at, y0, m, mat);
+    };
+    (fu.glass || []).forEach(([s, ga, gb]) => {
+      const S = side(s);
+      [[-S.half, ga], [gb, S.half]].forEach(([a, b]) => { panel(s, a, b, FM.showerGlass); panel(s, a, b, FM.chrome, 0, .02, .02); });
+    });
+    if (fu.door) {                                       // hinged frameless glass door, closed
+      const [s, a, b] = fu.door; panel(s, a, b, FM.showerGlass, .01, H - .02);
+      const S = side(s), hx = S.ax === "x" ? b - .06 : S.at, hz = S.ax === "x" ? S.at : b - .06;
+      fbox(g, S.ax === "x" ? .02 : .05, .3, S.ax === "x" ? .05 : .02, hx, .95, hz, FM.chrome);
+    }
+    // drain: linear along the back wall, or a centre grate
+    if (fu.drain === "centre") fbox(g, .12, .004, .12, 0, .006, 0, FM.steel);
+    else { const S = side(fu.drain); if (S.ax === "x") fbox(g, w - .1, .004, .07, 0, .006, S.at + (S.at > 0 ? -.08 : .08), FM.steel); else fbox(g, .07, .004, d - .1, S.at + (S.at > 0 ? -.08 : .08), .006, 0, FM.steel); }
+    // ceiling rain head over the middle, mixer + hand shower on a wall
+    fcyl(g, .012, .012, c - 2.2, 0, 2.2, 0, FM.chrome, 8); fcyl(g, .15, .15, .012, 0, 2.19, 0, FM.chrome, 32);
+    if (fu.mixer) {
+      const [s, o] = fu.mixer, S = side(s), inw = S.at > 0 ? -1 : 1;
+      const px = S.ax === "x" ? o : S.at + inw * .008, pz = S.ax === "x" ? S.at + inw * .008 : o;
+      const p = fcyl(g, .07, .07, .012, px, 1.1, pz, FM.chrome, 24); p.rotation[S.ax === "x" ? "x" : "z"] = Math.PI / 2; p.position.y = 1.1;
+      const rx = S.ax === "x" ? o + .3 : S.at + inw * .03, rz = S.ax === "x" ? S.at + inw * .03 : o + .3;
+      fcyl(g, .011, .011, .8, rx, 1.15, rz, FM.chrome, 8);
+      fbox(g, .05, .2, .05, rx, 1.55, rz, FM.chrome, .015);
+    }
+    // in-wall niche with an LED strip along its top
+    if (fu.niche) {
+      const [s, o, y, nw, nh] = fu.niche, S = side(s), inw = S.at > 0 ? -1 : 1, z0 = S.at + inw * .004;
+      const at = (dx, dz) => S.ax === "x" ? [o + dx, z0 + inw * dz] : [z0 + inw * dz, o + dx];
+      const box3 = (sx, sy, sz, dx, yy, dz, mat) => { const [x, z] = at(dx, dz); return S.ax === "x" ? fbox(g, sx, sy, sz, x, yy, z, mat) : fbox(g, sz, sy, sx, x, yy, z, mat); };
+      box3(nw, nh, .004, 0, y, 0, FM.dark);                                     // the recess back (reads as depth)
+      box3(nw + .04, .02, .006, 0, y - .02, .002, FM.ceramic);                    // sill
+      box3(nw + .04, .02, .006, 0, y + nh, .002, FM.ceramic);                     // head
+      [-1, 1].forEach(sg => box3(.02, nh + .04, .006, sg * (nw / 2 + .01), y - .02, .002, FM.ceramic));
+      box3(nw - .04, .012, .006, 0, y + nh - .02, .004, FM.led);                  // LED strip inside the top
+      box3(.06, .16, .05, -nw * .25, y, .03, FM.white); box3(.05, .2, .05, -nw * .1, y, .03, FM.fabric2); box3(.07, .12, .06, nw * .2, y, .035, FM.ceramic);   // bottles
+    }
   },
 });
 function furnitureModel(fu, y, ceil) {
@@ -877,12 +933,14 @@ function build() {
     // deck / patio slab, then the house floor
     const [dx0, dz0, dx1, dz1] = L.deck;
     boxMesh(dx0, dz0, dx1, dz1, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
-    L.footprint.forEach(fp => extrude(fp, [], f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));
+    if (L.slab) L.slab.forEach(p => extrude(p.outer, p.holes, f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));   // stairwell cut out
+    else L.footprint.forEach(fp => extrude(fp, [], f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));
     // each room's floor in its own pale colour, so the floor dimensions and room edges stand out
     L.rooms.forEach((r, i) => {
       const k = (name === "upper" ? 0 : 7) + i;
       const fin = (L.finishes || {})[r.name];
-      extrude(r.poly, [], f, f + 0.004, fin && FINISH[fin] ? FINISH[fin]() : ROOM_MATS[k % ROOM_MATS.length], G, false);
+      const mat = fin && FINISH[fin] ? FINISH[fin]() : ROOM_MATS[k % ROOM_MATS.length];
+      (r.floor || [{ outer: r.poly, holes: [] }]).forEach(p => extrude(p.outer, p.holes, f, f + 0.004, mat, G, false));
     });
     // walls
     L.walls.forEach(w => {
@@ -1240,6 +1298,11 @@ function move(dt) {
     if (!blocked(camera.position, v.clone().normalize(), d)) camera.position.add(v);
   }
   ray.far = Infinity;
+  // follow the floor: up and down the stair, then the floor of the level you are on
+  const feet = camera.position.y - EYE, onStair = stairHeight(camera.position.x, camera.position.z);
+  const lvlFloor = feet > (plan.levels.lower.floor + plan.levels.upper.floor) / 2 ? plan.levels.upper.floor : plan.levels.lower.floor;
+  const target = onStair ?? lvlFloor;
+  if (Math.abs(target - feet) < 1.2) camera.position.y += (target - feet) * Math.min(1, dt * 12);
 }
 
 // keyboard + mouse (desktop)
@@ -1943,6 +2006,61 @@ addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
 });
 
+// ---------- internal stair: treads, walls with a recessed LED handrail, and walking up / down it ----------
+const stairRails = [];                                   // [x0, y0, x1, y1, z, side] for the lux / night lights
+function stairHeight(x, z) {                             // absolute floor height on the stair, or null if not on it
+  const S = plan.stairs; if (!S) return null;
+  const { x_w, x_l, x_e, z_n, z_s, treads: n, risers } = S, R = (S.top - S.bottom) / risers, g = (x_l - x_w) / n;
+  if (x < x_w || x > x_e || z < z_n || z > z_s) return null;
+  if (x >= x_l) return S.bottom + (n + 1) * R;                                 // landing
+  if (z >= S.spine[1]) return S.bottom + Math.min(n, Math.floor((x - x_w) / g) + 1) * R;           // south flight, up eastwards
+  if (z <= S.spine[0]) return S.bottom + (n + 2 + Math.min(n - 1, Math.floor((x_l - x) / g))) * R;   // north flight, up westwards
+  return null;                                                                  // inside the spine wall
+}
+function railMesh(G, xa, ya, xb, yb, z, face) {          // a recessed handrail channel with an LED strip, on a wall face
+  const len = Math.hypot(xb - xa, yb - ya), ang = Math.atan2(yb - ya, xb - xa), cx = (xa + xb) / 2, cy = (ya + yb) / 2;
+  const mk = (h, d, y, mat, off) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, d), mat);
+    m.position.set(cx, cy + y, z + face * off); m.rotation.z = ang; G.add(m); return m;
+  };
+  mk(.075, .004, 0, FM.black, .002);                   // the dark slot (reads as a recess)
+  mk(.012, .006, .022, FM.led, .004);                  // LED strip in the top of the slot
+  mk(.03, .004, -.012, FM.walnut, .005);               // timber grip at the back of the slot
+}
+function buildStairs() {
+  const S = plan.stairs; if (!S) return;
+  const { x_w, x_l, x_e, z_n, z_s, treads: n, risers } = S, R = (S.top - S.bottom) / risers, g = (x_l - x_w) / n, b = S.bottom;
+  const G = groups.lower, GU = groups.upper, [s0, s1] = S.spine, top = S.top + S.barrier;
+  const tread = (x0, x1, z0, z1, h) => {
+    boxMesh(x0, z0, x1, z1, b, h - .035, FM.white, G, false);                  // painted riser / closed stringer
+    boxMesh(x0 - .025, z0, x1, z1, h - .035, h, FM.oak, G, false);             // oak tread with a nosing
+  };
+  for (let i = 1; i <= n; i++) tread(x_w + (i - 1) * g, x_w + i * g, s1, z_s, b + i * R);                   // south flight
+  tread(x_l, x_e, z_n, z_s, b + (n + 1) * R);                                                              // landing
+  for (let j = 1; j <= n; j++) tread(x_l - j * g, x_l - (j - 1) * g, z_n, s0, b + (n + 1 + j) * R);        // north flight
+  // walls: the spine between the flights and the wall on the open (south) side, up to barrier height upstairs;
+  // a low wall along the top of the south flight's void upstairs (F4: 1.0 m barrier)
+  boxMesh(x_w, s0, x_l, s1, b, S.top, M.wall, G); boxMesh(x_w, s0, x_l, s1, S.top, top, M.wall, GU);
+  boxMesh(x_w, z_s, x_e, z_s + .1, b, S.top, M.wall, G); boxMesh(x_w, z_s, x_e, z_s + .1, S.top, top, M.wall, GU);
+  boxMesh(x_w - .1, s1, x_w, z_s + .1, S.top, top, M.wall, GU);
+  // recessed LED handrails 900 above the nosings on both sides of each flight, level along the landing
+  const nose = (x, flight) => flight === "S" ? b + R + (x - x_w) / g * R : b + (n + 2) * R + (x_l - x) / g * R;
+  const r = S.rail;
+  [[s1 + .0, -1], [z_s, 1]].forEach(([z, face]) => {                                   // south flight: spine face and south wall
+    railMesh(G, x_w + .05, nose(x_w + .05, "S") + r, x_l, nose(x_l, "S") + r, z, -face);
+    stairRails.push([x_w, nose(x_w, "S") + r, x_l, nose(x_l, "S") + r, z]);
+  });
+  [[z_n, 1], [s0, -1]].forEach(([z, face]) => {                                        // north flight: north wall and spine face
+    railMesh(G, x_l, nose(x_l, "N") + r, x_w + .05, nose(x_w + .05, "N") + r, z, face);
+    stairRails.push([x_w, nose(x_w, "N") + r, x_l, nose(x_l, "N") + r, z]);
+  });
+  // landing: level rail along the east wall
+  const yl = b + (n + 1) * R + r, m = new THREE.Group(); m.position.set(x_e, 0, 0); m.rotation.y = Math.PI / 2; G.add(m);
+  railMesh(m, -z_s + .05, yl, -z_n - .05, yl, 0, -1);
+  // upstairs: LED slot along the inside of the barrier walls
+  railMesh(GU, x_w + .05, S.top + .9, x_l, S.top + .9, s1 + .002, 1);
+}
+
 // ---------- day / night and lighting check ----------
 // Light output and lux targets are rules of thumb for a home, to see where a room needs more light, not a lighting design.
 const LTYPE = {
@@ -2000,15 +2118,24 @@ function lightSources() {
   for (const [lvl, L] of Object.entries(plan.levels)) (L.furniture || []).forEach(f => {
     const w2 = (lx, lz) => [f.x + lx * Math.cos(f.r) - lz * Math.sin(f.r), f.z + lx * Math.sin(f.r) + lz * Math.cos(f.r)];
     if (f.k === "ledstrip") for (let i = 0; i < 3; i++) { const [x, z] = w2(-f.w / 2 + f.w * (i + .5) / 3, 0); add(lvl, x, L.top - .03, z, "strip", LTYPE.strip.lm * f.w / 3, "LED strip"); }
-    if (f.k === "library") { const [x, z] = w2(0, f.d / 2 - .25); add(lvl, x, L.floor + 1.45, z, "globe", 300, "Nook reading light"); }
+    if (f.k === "library") {
+      [-1, 1].forEach(s => { const [x, z] = w2(s * (f.w / 2 - .28), f.d / 2 - .38); add(lvl, x, L.floor + .93, z, "globe", 250, "Nook reading light"); });
+      const [cx, cz] = w2(0, f.d / 2 - .45); add(lvl, cx, L.floor + 1.48, cz, "strip", 200, "Nook cove LED");
+      [-1, 1].forEach(s => [.5, 1.2, 1.9].forEach(y => { const [x, z] = w2(s * (f.w / 2 - .32), 0); add(lvl, x, L.floor + y, z, "strip", 120, "Shelf LED"); }));
+    }
+    if (f.k === "showerbox" && f.niche) { const [x, z] = w2(0, 0); add(lvl, x, L.floor + 1.4, z, "strip", 120, "Niche LED"); }
     if (f.k === "lockers") for (let i = 1; i < 4; i++) { const [x, z] = w2(-f.w / 2 + f.w * i / 4, f.d / 2 + .14); add(lvl, x, L.floor + 2.17, z, "globe", LTYPE.globe.lm, "Sconce"); }
   });
+  // recessed LED handrails on the stair
+  stairRails.forEach(([x0, y0, x1, y1, z]) => { for (let i = 0; i < 3; i++) { const t = (i + .5) / 3, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+    add(y > (plan.levels.lower.floor + plan.levels.upper.floor) / 2 + 1 ? "upper" : "lower", x, y, z, "strip", 120, "Stair rail LED"); } });
   return out;
 }
 const candela = s => s.lm / (2 * Math.PI * (1 - Math.cos(LTYPE[s.type].half)));
 function buildGlows() {
   glows.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }); glows.clear();
   sources.forEach(s => {
+    if (s.type === "strip" || s.type === "globe") return;                       // built into the joinery: already glow
     const g = s.type === "dl" ? new THREE.CylinderGeometry(.045, .045, .01, 16) : new THREE.SphereGeometry(s.type === "strip" ? .02 : .05, 12, 8);
     const m = new THREE.Mesh(g, glowMat); m.position.set(s.x, s.y + (s.type === "dl" ? .02 : 0), s.z); m.userData.level = s.level; glows.add(m);
   });
@@ -2132,7 +2259,7 @@ function loop() {
 }
 
 fetch("plan.json").then(r => r.json()).then(j => {
-  plan = j; build(); buildPlanDims(); setOrbit(); showLevel("both");
+  plan = j; build(); buildStairs(); buildPlanDims(); setOrbit(); showLevel("both");
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside" + (isTouch ? "" : " · WASD to move around") + "</span>";
   setTimeout(() => hint.style.display = "none", 3500);
   fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
