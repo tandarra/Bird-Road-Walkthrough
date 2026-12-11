@@ -968,6 +968,22 @@ function blocked(from, dir, dist) {
   }
   return false;
 }
+// overview: WASD / arrows slide the view across the ground (forwards = the way the camera faces), Shift = faster
+function orbitMove(dt) {
+  const a = document.activeElement; if (a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return;
+  let f = 0, s = 0;
+  if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1;
+  if (keys.KeyD || keys.ArrowRight) s += 1; if (keys.KeyA || keys.ArrowLeft) s -= 1;
+  if (!f && !s) return;
+  const fw = new THREE.Vector3().subVectors(orbit.target, camera.position).setY(0);
+  if (fw.lengthSq() < 1e-6) fw.set(0, 0, -1);
+  fw.normalize();
+  const rt = new THREE.Vector3(-fw.z, 0, fw.x);
+  const dist = camera.position.distanceTo(orbit.target);
+  const step = fw.multiplyScalar(f).add(rt.multiplyScalar(s)).normalize()
+    .multiplyScalar(Math.max(2, dist * .6) * (keys.ShiftLeft || keys.ShiftRight ? 3 : 1) * dt);
+  camera.position.add(step); orbit.target.add(step);
+}
 function move(dt) {
   let f = 0, s = 0;
   if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1;
@@ -1863,7 +1879,7 @@ setInterval(() => { if (night) assignPool(); }, 300);
 const clock = new THREE.Clock();
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mode === "walk") { move(dt); refreshDims(); } else orbit.update();
+  if (mode === "walk") { move(dt); refreshDims(); } else { orbitMove(dt); orbit.update(); }
   const c = document.getElementById("compass");
   const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
   c.style.transform = `rotate(${ang}rad)`;
@@ -1877,7 +1893,7 @@ function loop() {
 
 fetch("plan.json").then(r => r.json()).then(j => {
   plan = j; build(); buildPlanDims(); setOrbit(); showLevel("both");
-  hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside</span>";
+  hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside" + (isTouch ? "" : " · WASD to move around") + "</span>";
   setTimeout(() => hint.style.display = "none", 3500);
   fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
   window.__wt = { THREE, camera, tapeClick, fitTap, elTap: n => elTap(n), getPts: () => pts, toggleEl: () => toggleEl(), setType: t => { ptype = t; placing = true; renderEl(); }, exportPdf: () => exportPdf(), distances: p => distances(p), toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); } };   // used by automated tests
