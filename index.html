@@ -932,7 +932,9 @@ function build() {
     G.add(levels[name].roomLabels, levels[name].dimGroup, levels[name].planDims);
     // deck / patio slab, then the house floor
     const [dx0, dz0, dx1, dz1] = L.deck;
-    boxMesh(dx0, dz0, dx1, dz1, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
+    if (L.voids && L.voids.length)                     // the deck slab runs under the house: keep the stairwell open
+      extrude([[dx0, dz0], [dx1, dz0], [dx1, dz1], [dx0, dz1]], L.voids, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
+    else boxMesh(dx0, dz0, dx1, dz1, f - 0.25, f - 0.02, name === "upper" ? M.deck : M.floorL, G);
     if (L.slab) L.slab.forEach(p => extrude(p.outer, p.holes, f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));   // stairwell cut out
     else L.footprint.forEach(fp => extrude(fp, [], f - 0.3, f, name === "upper" ? M.floorU : M.floorL, G));
     // each room's floor in its own pale colour, so the floor dimensions and room edges stand out
@@ -2030,7 +2032,8 @@ function railMesh(G, xa, ya, xb, yb, z, face) {          // a recessed handrail 
 function buildStairs() {
   const S = plan.stairs; if (!S) return;
   const { x_w, x_l, x_e, z_n, z_s, treads: n, risers } = S, R = (S.top - S.bottom) / risers, g = (x_l - x_w) / n, b = S.bottom;
-  const G = groups.lower, GU = groups.upper, [s0, s1] = S.spine, top = S.top + S.barrier;
+  const G = new THREE.Group(), GU = groups.upper, [s0, s1] = S.spine, top = S.top + S.barrier;
+  scene.add(G);                                          // its own group: seen through the stairwell whichever floor is shown
   const tread = (x0, x1, z0, z1, h) => {
     boxMesh(x0, z0, x1, z1, b, h - .035, FM.white, G, false);                  // painted riser / closed stringer
     boxMesh(x0 - .025, z0, x1, z1, h - .035, h, FM.oak, G, false);             // oak tread with a nosing
