@@ -801,17 +801,19 @@ Object.assign(FURN, {
     g.userData.ceilingish = true;
   },
   skyceil(g, w, d, fu) {                                 // flat ceiling with a skylight well and glass in the roof
-    const c = fu.ceil, [hx, hz, hw, hd] = fu.hole, t = .02, up = .65;
+    const c = fu.ceil, t = .02, up = .65, holes = fu.holes || [fu.hole];
     const a = shapeXY([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]],
-      [[[hx - hw / 2, hz - hd / 2], [hx - hw / 2, hz + hd / 2], [hx + hw / 2, hz + hd / 2], [hx + hw / 2, hz - hd / 2]]]);
+      holes.map(([hx, hz, hw, hd]) => [[hx - hw / 2, hz - hd / 2], [hx - hw / 2, hz + hd / 2], [hx + hw / 2, hz + hd / 2], [hx + hw / 2, hz - hd / 2]]));
     const m = new THREE.Mesh(new THREE.ExtrudeGeometry(a, { depth: t, bevelEnabled: false }), FM.ceilWhite);
     m.rotation.x = Math.PI / 2; m.position.y = c + t; g.add(m);
+    holes.forEach(([hx, hz, hw, hd]) => {
     [[hw, hz - hd / 2, 0], [hw, hz + hd / 2, 0], [hd, hx - hw / 2, 1], [hd, hx + hw / 2, 1]].forEach(([L, p, rot]) => {   // the well
       const b = rot ? fbox(g, t, up, L, p, c, hz, FM.ceilWhite) : fbox(g, L, up, t, hx, c, p, FM.ceilWhite); b.castShadow = false;
     });
     const gl = fbox(g, hw, .01, hd, hx, c + up, hz, FM.gableGlass); gl.castShadow = false;
     [[hw + .08, .05, hz - hd / 2 - .02], [hw + .08, .05, hz + hd / 2 + .02]].forEach(([L, T, z]) => fbox(g, L, .04, T, hx, c + up - .01, z, FM.frameBlack));
     [hx - hw / 2 - .02, hx + hw / 2 + .02].forEach(x => fbox(g, .05, .04, hd, x, c + up - .01, hz, FM.frameBlack));
+    });
     g.traverse(o => { if (o.isMesh) o.castShadow = false; });
     g.userData.ceiling = true; ceilingParts.push(g);
   },
