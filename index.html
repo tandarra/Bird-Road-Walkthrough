@@ -340,7 +340,7 @@ const FURN = {
   bench(g, w, d, fu) {
     benchModel(g, w, d, .9);
     if (fu.cook) cooktop(g, fu.cook[0], Math.max(-.05, Math.min(.05, fu.cook[1])), .9);
-    if (/laundry/i.test(fu.room)) sinkInset(g, -w / 2 + .45, .03, .5, .42, .9);
+    if (/laundry/i.test(fu.room) && !fu.nosink) sinkInset(g, -w / 2 + .45, .03, .5, .42, .9);
   },
   fridge(g, w, d) {
     fbox(g, w - .03, 1.85, d - .06, 0, 0, -.03, FM.steel, .01);
@@ -424,6 +424,12 @@ const FURN = {
     fbox(g, w - .06, .1, .01, 0, .73, d / 2 - .055, FM.carcass);                    // control panel
     const ring = new THREE.Mesh(new THREE.TorusGeometry(.17, .03, 10, 32), FM.chrome); ring.position.set(0, .42, d / 2 - .05); g.add(ring);
     const glass = new THREE.Mesh(new THREE.CircleGeometry(.15, 32), FM.glassDoor); glass.position.set(0, .42, d / 2 - .055); g.add(glass);
+  },
+  dryer(g, w, d) {                                                                  // heat-pump dryer: same body, solid door
+    fbox(g, w - .04, .85, d - .06, 0, 0, -.03, FM.white, .02);
+    fbox(g, w - .06, .1, .01, 0, .73, d / 2 - .055, FM.carcass);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.17, .03, 10, 32), FM.chrome); ring.position.set(0, .42, d / 2 - .05); g.add(ring);
+    const door = new THREE.Mesh(new THREE.CircleGeometry(.15, 32), FM.dark); door.position.set(0, .42, d / 2 - .055); g.add(door);
   },
   drain(g) { fbox(g, .1, .004, .1, 0, 0, 0, FM.chrome); },
   shower(g, w, d) {
