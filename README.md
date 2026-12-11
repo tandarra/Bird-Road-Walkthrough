@@ -7,6 +7,7 @@ An interactive 3D walkthrough of a two-storey house concept plan.
 - **Walk** - go inside. Phone: left thumb moves, right thumb looks. Desktop: click, then WASD / arrows and the mouse; middle-drag slides the view, the wheel moves in / out (in Overview: WASD / arrows move, middle- or right-drag pans, wheel zooms).
 - **Go to room** - jump into any room.
 - **Day / Night** (key N) - see the house at night.
+- **Downstairs floor** - compare polished concrete and oak downstairs.
 - **Dimensions** - the plan's dimension strings printed on the floor, room sizes on the floor, ceiling height, and each window / door width × height and sill height.
 - **Tape measure** - tap points to measure each leg; tap the first point again to close the shape and get its area (near-square shapes snap to a rectangle). Snaps to wall corners and window edges.
 
