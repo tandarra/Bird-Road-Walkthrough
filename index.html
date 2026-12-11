@@ -193,6 +193,8 @@ const FM = {
   walnut: new THREE.MeshStandardMaterial({ color: 0x7a5236, roughness: .55 }),
   white: new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: .5 }),
   carcass: new THREE.MeshStandardMaterial({ color: 0xe9e4da, roughness: .6 }),
+  sage: new THREE.MeshStandardMaterial({ color: 0x5d6857, roughness: .55 }),        // laundry cabinetry (DEC-063)
+  sageCarcass: new THREE.MeshStandardMaterial({ color: 0x535d4e, roughness: .6 }),
   stone: new THREE.MeshStandardMaterial({ color: 0xe6e3dc, roughness: .3 }),
   ceramic: new THREE.MeshStandardMaterial({ color: 0xfbfbf9, roughness: .15, metalness: .02 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xe3e6e9, roughness: .2, metalness: .45 }),
@@ -271,6 +273,13 @@ function vanityModel(g, w, d, basins) {
     fbox(g, .02, .02, .12, cx, 1.06, -d / 2 + .12, FM.chrome);
     fbox(g, Math.min(bw - .15, .9), .8, .015, cx, 1.15, -d / 2 + .008, FM.mirror);
   }
+}
+function machinePlinth(g, w, d, h) {                     // a drawer pedestal under a washer / dryer; returns the raised group
+  fbox(g, w, .1, d - .06, 0, 0, -.03, FM.dark);                                   // kick
+  fbox(g, w, h - .1, d - .02, 0, .1, -.01, FM.sageCarcass);
+  doorsFront(g, w, h - .12, .1, d / 2 - .01, 1, FM.sage, null);
+  fbox(g, .3, .012, .02, 0, .1 + (h - .12) / 2 + .04, d / 2 + .015, FM.black);    // bar handle
+  const up = new THREE.Group(); up.position.y = h; g.add(up); return up;
 }
 function benchModel(g, w, d, h = .9) {
   fbox(g, w, .1, d - .06, 0, 0, -.03, FM.dark);                                   // kick
@@ -419,13 +428,15 @@ const FURN = {
     }
   },
   vanity(g, w, d, fu) { vanityModel(g, w, d, fu.basins || 1); },
-  washer(g, w, d) {
+  washer(g, w, d, fu) {
+    if (fu && fu.raise) g = machinePlinth(g, w, d, fu.raise);
     fbox(g, w - .04, .85, d - .06, 0, 0, -.03, FM.white, .02);
     fbox(g, w - .06, .1, .01, 0, .73, d / 2 - .055, FM.carcass);                    // control panel
     const ring = new THREE.Mesh(new THREE.TorusGeometry(.17, .03, 10, 32), FM.chrome); ring.position.set(0, .42, d / 2 - .05); g.add(ring);
     const glass = new THREE.Mesh(new THREE.CircleGeometry(.15, 32), FM.glassDoor); glass.position.set(0, .42, d / 2 - .055); g.add(glass);
   },
-  dryer(g, w, d) {                                                                  // heat-pump dryer: same body, solid door
+  dryer(g, w, d, fu) {                                                              // heat-pump dryer: same body, solid door
+    if (fu && fu.raise) g = machinePlinth(g, w, d, fu.raise);
     fbox(g, w - .04, .85, d - .06, 0, 0, -.03, FM.white, .02);
     fbox(g, w - .06, .1, .01, 0, .73, d / 2 - .055, FM.carcass);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(.17, .03, 10, 32), FM.chrome); ring.position.set(0, .42, d / 2 - .05); g.add(ring);
@@ -978,7 +989,10 @@ Object.assign(FURN, {
 });
 function furnitureModel(fu, y, ceil) {
   const g = new THREE.Group();
-  (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, Object.assign({ ceil }, fu));
+  const sage = /laundry/i.test(fu.room || "") && !/^(washer|dryer)$/.test(fu.k);    // laundry joinery in sage green (DEC-063)
+  const keep = { white: FM.white, carcass: FM.carcass, steel: FM.steel };
+  if (sage) Object.assign(FM, { white: FM.sage, carcass: FM.sageCarcass, steel: FM.black });
+  try { (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, Object.assign({ ceil }, fu)); } finally { if (sage) Object.assign(FM, keep); }
   g.position.set(fu.x, y + .002, fu.z); g.rotation.y = -fu.r;
   g.userData.kind = fu.k;
   return g;
