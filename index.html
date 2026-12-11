@@ -1527,10 +1527,11 @@ document.getElementById("sRoom").onchange = e => {
 };
 document.getElementById("bMode").onclick = () => {
   if (mode === "walk") return setOrbit();
-  // start in the entry, facing north into the living room
-  const entry = plan.levels.upper.rooms.find(r => /Entry/.test(r.name)) || plan.levels.upper.rooms[0];
-  const [x0, z0, x1, z1] = entry.bbox;
-  setWalk((x0 + x1) / 2, z1 - 1.2, "upper", 0);
+  // start just inside the front door, facing into the house (plan.start, set in build_geometry.py)
+  const st = plan.start;
+  if (st) setWalk(st.x, st.z, st.level, st.yaw);
+  else { const entry = plan.levels.upper.rooms.find(r => /Entry/.test(r.name)) || plan.levels.upper.rooms[0];
+    const [x0, z0, x1, z1] = entry.bbox; setWalk((x0 + x1) / 2, z1 - 1.2, "upper", 0); }
   hint.innerHTML = isTouch ? "Left thumb: move · Right thumb: look<br>Tap with the tape measure on to measure" :
     "Click to look around · WASD / arrows to move · Shift = faster<br>Middle-drag = slide left / right / up / down · Wheel = forwards / back<br>X = dimensions · M = tape measure · Esc to release the mouse";
   hint.style.display = "block"; setTimeout(() => { if (isTouch) hint.style.display = "none"; }, 3500);
