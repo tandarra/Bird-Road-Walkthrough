@@ -918,6 +918,58 @@ Object.assign(FURN, {
     }
   },
 });
+// ---- laundry / mud room joinery and storage racks ----
+Object.assign(FM, {
+  rackSteel: new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: .55, metalness: .4 }),
+  rackBoard: new THREE.MeshStandardMaterial({ color: 0xb8956a, roughness: .9 }),
+  tub: new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: .3, transparent: true, opacity: .85 }),
+  tubLid: new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: .4 }),
+  cardboard: new THREE.MeshStandardMaterial({ color: 0xa8814f, roughness: .95 }),
+  caseBlack: new THREE.MeshStandardMaterial({ color: 0x2a2c2f, roughness: .6 }),
+  caseGrey: new THREE.MeshStandardMaterial({ color: 0x8d9296, roughness: .6 }),
+});
+Object.assign(FURN, {
+  wallcab(g, w, d) {                                    // overhead cupboards, 1500 - 2300
+    fbox(g, w, .8, d - .02, 0, 1.5, -.01, FM.carcass);
+    doorsFront(g, w, .78, 1.51, d / 2 - .01, Math.max(1, Math.round(w / .5)), FM.white, 1.58);
+  },
+  workisland(g, w, d) {                                 // folding / work island: cupboards both sides, stone top with overhang
+    fbox(g, w - .12, .1, d - .2, 0, 0, 0, FM.dark);
+    fbox(g, w - .08, .76, d - .14, 0, .1, 0, FM.carcass);
+    [-1, 1].forEach(s => { const grp = new THREE.Group(); grp.rotation.y = s > 0 ? 0 : Math.PI; g.add(grp); doorsFront(grp, w - .08, .76, .1, (d - .14) / 2 + .009, Math.max(1, Math.round(w / .6)), FM.white, .78); });
+    fbox(g, w, .04, d, 0, .86, 0, FM.stone);
+    fbox(g, .45, .2, .32, -w * .25, .9, 0, FM.basket, .02);                       // a laundry basket
+    fbox(g, .35, .06, .3, w * .2, .9, -.1, FM.linen, .02);                         // folded towels
+  },
+  racks(g, w, d) {                                       // boltless steel shelving units (~1800 W x 600 D x 2100 H), filled
+    const H = 2.1, n = Math.max(1, Math.ceil(w / 1.83)), uw = w / n, levels = [.15, .65, 1.15, 1.65, 2.08];
+    let seed = Math.round(w * 100);
+    for (let i = 0; i < n; i++) {
+      const cx = -w / 2 + uw * (i + .5);
+      [-1, 1].forEach(sx => [-1, 1].forEach(sz => fbox(g, .04, H, .04, cx + sx * (uw / 2 - .025), 0, sz * (d / 2 - .025), FM.rackSteel)));
+      for (let k = 0; k < 2; k++) {                     // diagonal braces on the ends
+        const br = fbox(g, .02, 1.4, .02, cx + (k ? 1 : -1) * (uw / 2 - .025), .3, 0, FM.rackSteel); br.rotation.x = .35;
+      }
+      levels.forEach((y, li) => {
+        [-1, 1].forEach(sz => fbox(g, uw - .05, .05, .03, cx, y - .05, sz * (d / 2 - .02), FM.rackSteel));   // beams
+        fbox(g, uw - .06, .016, d - .05, cx, y, 0, FM.rackBoard);                                          // board
+        if (li === levels.length - 1) return;
+        // stock the shelf: clear tubs, black / grey cases, cardboard boxes
+        let x = cx - uw / 2 + .05;
+        while (x < cx + uw / 2 - .25) {
+          seed = (seed * 16807) % 2147483647; const r = seed / 2147483647, kind = Math.floor(r * 4);
+          const bw = [.6, .5, .45, .4][kind], bh = [.33, .28, .3, .25][kind];
+          if (x + bw > cx + uw / 2 - .04) break;
+          if (r > .88) { x += .2; continue; }                                                              // a gap
+          const mat = [FM.tub, FM.caseBlack, FM.cardboard, FM.caseGrey][kind];
+          fbox(g, bw, bh, d - .14, x + bw / 2, y + .016, 0, mat, .015);
+          if (kind === 0) fbox(g, bw + .01, .03, d - .12, x + bw / 2, y + .016 + bh, 0, FM.tubLid, .01);
+          x += bw + .04;
+        }
+      });
+    }
+  },
+});
 function furnitureModel(fu, y, ceil) {
   const g = new THREE.Group();
   (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, Object.assign({ ceil }, fu));
