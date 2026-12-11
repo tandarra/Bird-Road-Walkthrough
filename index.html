@@ -364,7 +364,11 @@ const FURN = {
   bench(g, w, d, fu) {
     benchModel(g, w, d, .9);
     if (fu.cook) cooktop(g, fu.cook[0], Math.max(-.05, Math.min(.05, fu.cook[1])), .9);
-    if (/laundry/i.test(fu.room) && !fu.nosink) sinkInset(g, -w / 2 + .45, .03, .5, .42, .9);
+    if (/laundry/i.test(fu.room) && !fu.nosink) {
+      let sx = -w / 2 + .45;
+      if (fu.sink_at) { const dx = fu.sink_at[0] - fu.x, dz = fu.sink_at[1] - fu.z; sx = dx * Math.cos(fu.r) + dz * Math.sin(fu.r); }   // world spot -> along the bench
+      sinkInset(g, sx, .03, .5, .42, .9);
+    }
   },
   fridge(g, w, d) {
     fbox(g, w - .03, 1.85, d - .06, 0, 0, -.03, FM.steel, .01);
