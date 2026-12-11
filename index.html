@@ -380,7 +380,7 @@ const FURN = {
   cabinet(g, w, d, fu) {
     const h = fu.h || .75;
     fbox(g, w, h - .03, d - .02, 0, 0, -.01, FM.white);
-    doorsFront(g, w, h - .06, .02, d / 2 - .01, Math.max(1, Math.round(w / .55)), FM.white, h - .15);
+    doorsFront(g, w, h - .06, .02, d / 2 - .01, Math.max(1, Math.round(w / .55)), FM.white, h > 1.5 ? 1.1 : h - .15);   // tall: handles at 1050
     fbox(g, w + .01, .03, d, 0, h - .03, 0, /living|lounge/i.test(fu.room) ? FM.walnut : FM.stone);
   },
   fireplace(g, w, d) {
@@ -581,6 +581,241 @@ Object.assign(FURN, {
     fbox(g, .3, .12, .1, mx - .35, 1.2, mz - .05, FM.tile);                               // niche ledge
   },
 });
+// ---- master bedroom look: tray ceiling with timber lining, ceiling fan, shiplap feature wall, plank floor ----
+function boardsTexture(w, h, boardPx, cols, seed, lengthPx) {   // procedural timber boards (canvas), repeat-wrapped
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const c = cv.getContext("2d"); let r = seed;
+  const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  for (let x = 0; x < w; x += boardPx) {
+    for (let y = -Math.floor(rnd() * lengthPx); y < h; y += lengthPx * (.7 + rnd() * .6)) {
+      const base = cols[Math.floor(rnd() * cols.length)], v = .88 + rnd() * .24;
+      c.fillStyle = `rgb(${base.map(k => Math.min(255, k * v) | 0).join(",")})`; c.fillRect(x, y, boardPx, lengthPx * 1.4);
+      for (let g = 0; g < 14; g++) {                                     // grain
+        c.strokeStyle = `rgba(0,0,0,${.04 + rnd() * .08})`; c.lineWidth = 1 + rnd() * 1.5;
+        const gx = x + rnd() * boardPx; c.beginPath(); c.moveTo(gx, y); c.bezierCurveTo(gx + rnd() * 8 - 4, y + lengthPx * .3, gx + rnd() * 8 - 4, y + lengthPx * .7, gx + rnd() * 6 - 3, y + lengthPx * 1.4); c.stroke();
+      }
+      if (rnd() < .3) { c.fillStyle = "rgba(40,22,10,.35)"; c.beginPath(); c.ellipse(x + boardPx * (.2 + rnd() * .6), y + rnd() * lengthPx, 3 + rnd() * 4, 5 + rnd() * 6, 0, 0, 7); c.fill(); }  // knot
+      c.fillStyle = "rgba(0,0,0,.45)"; c.fillRect(x, y, boardPx, 2);            // butt joint
+    }
+    c.fillStyle = "rgba(0,0,0,.55)"; c.fillRect(x, 0, 2, h);                    // board edge
+  }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const TEX = {};
+const timberTex = () => TEX.timber || (TEX.timber = boardsTexture(512, 1024, 64, [[88, 60, 40], [80, 54, 36], [96, 66, 44], [76, 51, 34], [92, 63, 42]], 7, 900));
+const floorTex = () => TEX.floor || (TEX.floor = boardsTexture(512, 1024, 64, [[182, 168, 150], [170, 156, 138], [194, 180, 162], [160, 147, 131], [176, 161, 141]], 11, 460));
+const FINISH = {   // floor finishes by name: texture covers 1.52 m (8 boards of ~190) x 3.2 m
+  "oak-grey": () => { const t = floorTex().clone(); t.needsUpdate = true; t.repeat.set(1 / 1.52, 1 / 3.2); return new THREE.MeshStandardMaterial({ map: t, roughness: .55 }); },
+};
+Object.assign(FM, {
+  shiplap: new THREE.MeshStandardMaterial({ color: 0x232527, roughness: .6 }),
+  shipGroove: new THREE.MeshStandardMaterial({ color: 0x0d0e0f, roughness: .8 }),
+  ceilWhite: new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: .9 }),
+  fanBlack: new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: .4, metalness: .3 }),
+  ember: new THREE.MeshStandardMaterial({ color: 0xffb070, emissive: 0xff6a1a, emissiveIntensity: 1.4 }),
+  crystal: new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: .2, metalness: .2 }),
+});
+const ceilingParts = [];
+Object.assign(FURN, {
+  tray(g, w, d, fu) {                                   // tray ceiling: white band at ceiling height, raised timber-lined centre
+    const c = fu.ceil, b = fu.band, rise = fu.rise, iw = w - 2 * b, id = d - 2 * b, t = .02;
+    fbox(g, w, t, b, 0, c, -d / 2 + b / 2, FM.ceilWhite); fbox(g, w, t, b, 0, c, d / 2 - b / 2, FM.ceilWhite);
+    fbox(g, b, t, id, -w / 2 + b / 2, c, 0, FM.ceilWhite); fbox(g, b, t, id, w / 2 - b / 2, c, 0, FM.ceilWhite);
+    fbox(g, iw, rise, t, 0, c, -id / 2, FM.ceilWhite); fbox(g, iw, rise, t, 0, c, id / 2, FM.ceilWhite);
+    fbox(g, t, rise, id, -iw / 2, c, 0, FM.ceilWhite); fbox(g, t, rise, id, iw / 2, c, 0, FM.ceilWhite);
+    const tex = timberTex().clone(); tex.needsUpdate = true; tex.repeat.set(iw / 1.12, id / 2.4);
+    fbox(g, iw, t, id, 0, c + rise, 0, new THREE.MeshStandardMaterial({ map: tex, roughness: .7 }));
+    g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    g.userData.ceiling = true; ceilingParts.push(g);
+  },
+  fan(g, w, d, fu) {                                    // 8-blade black ceiling fan hung from the raised timber
+    const top = fu.ceil + (fu.rise || 0), y = Math.min(2.6, top - .3);
+    fcyl(g, .07, .07, .03, 0, top - .03, 0, FM.fanBlack, 20);
+    fcyl(g, .012, .012, top - y - .1, 0, y + .1, 0, FM.fanBlack, 8);
+    fcyl(g, .11, .09, .12, 0, y - .02, 0, FM.fanBlack, 24);
+    for (let i = 0; i < 8; i++) {
+      const bl = new THREE.Group(); bl.rotation.y = i * Math.PI / 4; bl.position.y = y + .03; g.add(bl);
+      const m = fbox(bl, .1, .008, w / 2 - .12, 0, 0, -(w / 2 + .12) / 2, FM.fanBlack); m.rotation.z = .12;
+    }
+    g.userData.ceiling = true; ceilingParts.push(g);
+  },
+  featurewall(g, w, d, fu) {                            // black shiplap chase: recessed TV niche over a linear fireplace
+    const H = fu.ceil;
+    fbox(g, w, H, d, 0, 0, 0, FM.shiplap);
+    for (let y = .15; y < H - .05; y += .15) {          // shiplap joints on the face and both sides
+      fbox(g, w + .002, .006, .004, 0, y, d / 2 - .001, FM.shipGroove);
+      [-1, 1].forEach(s => fbox(g, .004, .006, d - .01, s * (w / 2 - .001), y, 0, FM.shipGroove));
+    }
+    // TV niche (about 1.3 x 0.75, centre 1.75) with a 65" TV inside
+    fbox(g, 1.32, .78, .01, 0, 1.36, d / 2 + .001, FM.black);
+    [[-.66, 0], [.66, 0]].forEach(([x]) => fbox(g, .02, .78, .1, x, 1.36, d / 2 - .04, FM.shipGroove));
+    fbox(g, 1.24, .02, .1, 0, 1.36, d / 2 - .04, FM.shipGroove); fbox(g, 1.24, .02, .1, 0, 2.12, d / 2 - .04, FM.shipGroove);
+    fbox(g, 1.15, .66, .03, 0, 1.42, d / 2 + .012, FM.black, .005);
+    fbox(g, 1.12, .63, .002, 0, 1.435, d / 2 + .028, FM.mirror);
+    // linear fireplace: black glass box with embers and a glow
+    fbox(g, 1.6, .42, .012, 0, .62, d / 2 + .001, FM.black);
+    fbox(g, 1.5, .05, .01, 0, .68, d / 2 + .008, FM.crystal);
+    fbox(g, 1.4, .05, .008, 0, .73, d / 2 + .012, FM.ember);
+    fbox(g, 1.46, .3, .002, 0, .7, d / 2 + .016, FM.glassDoor);
+  },
+});
+// ---- living room: cathedral ceiling with glazed gable, stone fireplace ----
+const stoneTex = () => TEX.stone || (TEX.stone = (() => {        // ledgestone: courses of cream / grey blocks
+  const cv = document.createElement("canvas"); cv.width = 512; cv.height = 512; const c = cv.getContext("2d");
+  let r = 5; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  c.fillStyle = "#6f6a62"; c.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < 512;) {
+    const h = 22 + rnd() * 30;
+    for (let x = -rnd() * 80; x < 512;) {
+      const w = 50 + rnd() * 110, v = 185 + rnd() * 50, t = rnd() * 18;
+      c.fillStyle = `rgb(${v | 0},${(v - 6 - t) | 0},${(v - 22 - t) | 0})`;
+      c.fillRect(x + 2, y + 2, w - 4, h - 4);
+      c.fillStyle = "rgba(0,0,0,.12)"; c.fillRect(x + 2, y + h - 7, w - 4, 5);
+      x += w;
+    }
+    y += h;
+  }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+})());
+Object.assign(FM, {
+  roofOut: new THREE.MeshStandardMaterial({ color: 0x3d4146, roughness: .85 }),
+  gableWall: new THREE.MeshStandardMaterial({ color: 0xf1efea, roughness: .9 }),
+  frameBlack: new THREE.MeshStandardMaterial({ color: 0x151617, roughness: .5 }),
+  gableGlass: new THREE.MeshStandardMaterial({ color: 0xbcdcea, roughness: .05, metalness: .1, transparent: true, opacity: .28, side: THREE.DoubleSide, depthWrite: false }),
+  fascia: new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: .6 }),
+});
+function shapeXY(pts, holes = []) {
+  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+  holes.forEach(h => s.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y)))));
+  return s;
+}
+Object.assign(FURN, {
+  vault(g, w, d, fu) {
+    const { x0, x1, ridge, wall_top: wt, apex, thick, z0, z1, inner_z, eave_x } = fu;
+    const k = (apex - wt) / (ridge - x0), zl = z1 - z0, zc = (z0 + z1) / 2;
+    const slope = (xa, xb, y0, mat, tex) => {           // a roof plane from (xa, y0) up / down to the ridge
+      const run = Math.abs(xb - xa), len = Math.hypot(run, run * k), m = tex ? new THREE.MeshStandardMaterial({ map: tex, roughness: .7 }) : mat;
+      if (tex) tex.repeat.set(len / 1.12, zl / 2.4);
+      const b = fbox(g, len, .025, zl, (xa + xb) / 2, 0, zc, m);
+      b.position.y = y0 + (xb > xa ? 1 : -1) * 0 + run * k / 2; b.rotation.z = Math.atan(k) * (xb > xa ? 1 : -1);
+      b.castShadow = false; return b;
+    };
+    const t1 = timberTex().clone(), t2 = timberTex().clone(); t1.needsUpdate = t2.needsUpdate = true;
+    slope(x0, ridge, wt, null, t1); slope(x1, ridge, wt, null, t2);                       // timber lining
+    // roof above: from the eaves to the ridge, roof thickness above the lining
+    const ex0 = eave_x[0], ex1 = eave_x[1], ye0 = wt + thick - (x0 - ex0) * k;
+    slope(ex0, ridge, ye0, FM.roofOut); slope(ex1, ridge, ye0, FM.roofOut);
+    // eaves: close the gap between lining and roof along both sides
+    [[x0 - .09, -1], [x1 + .09, 1]].forEach(([x, s]) => fbox(g, .1, thick, zl, x, wt, zc, FM.gableWall).castShadow = false);
+    // barge boards at the open porch gables
+    [z0, z1].forEach(z => [[ex0, ridge], [ex1, ridge]].forEach(([xa, xb]) => {
+      const run = Math.abs(xb - xa), len = Math.hypot(run, run * k);
+      const b = fbox(g, len, .22, .04, (xa + xb) / 2, 0, z, FM.fascia); b.position.y = ye0 + run * k / 2 + .1; b.rotation.z = Math.atan(k) * (xb > xa ? 1 : -1); b.castShadow = false;
+    }));
+    // gable walls with their glazing and black frames
+    fu.gables.forEach(gb => {
+      const t = gb.t;
+      const wall = new THREE.Mesh(new THREE.ExtrudeGeometry(shapeXY(gb.outer, gb.holes), { depth: t, bevelEnabled: false }), FM.gableWall);
+      wall.position.z = gb.z - t / 2; wall.receiveShadow = true; g.add(wall);
+      gb.holes.forEach(h => { const m = new THREE.Mesh(new THREE.ShapeGeometry(shapeXY(h)), FM.gableGlass); m.position.z = gb.z; g.add(m); });
+      gb.frames.forEach(f => {
+        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shapeXY(f.outer, [f.inner]), { depth: t + .02, bevelEnabled: false }), FM.frameBlack);
+        m.position.z = gb.z - t / 2 - .01; g.add(m);
+      });
+      (gb.doors || []).forEach(([a, b, h]) => {          // glass French doors with black frames, closed (walk through them)
+        const lw = (b - a) / 2;
+        [0, 1].forEach(i => {
+          const xa = a + i * lw, ring = [[xa, 0], [xa + lw, 0], [xa + lw, h], [xa, h]], inner = [[xa + .06, .1], [xa + lw - .06, .1], [xa + lw - .06, h - .06], [xa + .06, h - .06]];
+          const fr = new THREE.Mesh(new THREE.ExtrudeGeometry(shapeXY(ring, [inner]), { depth: .05, bevelEnabled: false }), FM.frameBlack); fr.position.z = gb.z - .025; g.add(fr);
+          const gl = new THREE.Mesh(new THREE.ShapeGeometry(shapeXY(inner)), FM.gableGlass); gl.position.z = gb.z; g.add(gl);
+          fbox(g, .02, .5, .03, xa + (i ? .1 : lw - .1), .85, gb.z - .05, FM.chrome); fbox(g, .02, .5, .03, xa + (i ? .1 : lw - .1), .85, gb.z + .05, FM.chrome);
+        });
+      });
+    });
+    g.userData.ceiling = true; ceilingParts.push(g);
+  },
+  stonefire(g, w, d, fu) {                              // stone chimney breast: raised hearth, timber mantel beam, firebox
+    const H = (fu.ceil || 2.455) + d + .05;            // up into the raked ceiling
+    const tx = stoneTex().clone(); tx.needsUpdate = true; tx.repeat.set(w / 1.4, H / 1.4);
+    const ts = stoneTex().clone(); ts.needsUpdate = true; ts.repeat.set(d / 1.4, H / 1.4);
+    const sm = new THREE.MeshStandardMaterial({ map: tx, roughness: .9 }), ss = new THREE.MeshStandardMaterial({ map: ts, roughness: .9 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), [ss, ss, sm, sm, sm, sm]); b.position.set(0, H / 2, 0); b.castShadow = b.receiveShadow = true; g.add(b);
+    const th = stoneTex().clone(); th.needsUpdate = true; th.repeat.set((w + .5) / 1.4, .45 / 1.4);
+    fbox(g, w + .5, .42, .5, 0, 0, d / 2 + .25, new THREE.MeshStandardMaterial({ map: th, roughness: .9 }));   // raised hearth bench
+    fbox(g, w + .52, .05, .54, 0, .42, d / 2 + .25, FM.hearth);
+    fbox(g, 1.0, .62, .02, 0, .52, d / 2 + .002, FM.black);                       // firebox
+    fbox(g, .8, .06, .01, 0, .56, d / 2 + .012, FM.ember);
+    fbox(g, .9, .5, .003, 0, .54, d / 2 + .02, FM.glassDoor);
+    fbox(g, w - .1, .2, .22, 0, 1.45, d / 2 + .11, FM.walnut, .01);                // rough-sawn timber mantel
+  },
+});
+// ---- library nook: brown timber shelving, cushioned reading nook, skylight ----
+const BOOKS = [0x7a2e2a, 0x2f4a6b, 0x3f5e3a, 0xc9b27c, 0x8c5a2b, 0x1f2a36, 0xd8d2c4, 0x5b3d5e, 0xa33b2f, 0x406a7a, 0xe0c25a, 0x2b2b2b];
+const bookMats = BOOKS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .8 }));
+function bookRow(g, x0, x1, y, z, depth, seed) {      // a shelf of books of varied height and thickness, with gaps and ornaments
+  let x = x0 + .01, i = seed;
+  while (x < x1 - .03) {
+    i++;
+    if (i % 13 === 0) { x += .12; continue; }                                   // gap
+    if (i % 17 === 0 && x < x1 - .16) { fcyl(g, .045, .04, .14, x + .07, y, z, FM.ceramic, 14); x += .16; continue; }   // vase
+    const t = .02 + (i * 7 % 5) * .006, h = .19 + (i * 11 % 6) * .022;
+    const b = fbox(g, t, h, depth * (.75 + (i % 3) * .07), x + t / 2, y, z, bookMats[(i * 5) % bookMats.length]);
+    if (i % 23 === 0) b.rotation.z = .18;                                         // one leaning
+    b.castShadow = false; x += t + .002;
+  }
+}
+function shelvesUnit(g, x0, x1, z0, z1, y0, y1, seed, along = "x") {   // open shelving block between two corners, books on each shelf
+  const W = x1 - x0, D = z1 - z0, t = .025, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  fbox(g, W, y1 - y0, .015, cx, y0, z0 + .0075, FM.robeWood);                     // back
+  const n = Math.max(1, Math.round(W / .6));
+  for (let i = 0; i <= n; i++) fbox(g, t, y1 - y0, D, x0 + t / 2 + (W - t) * i / n, y0, cz, FM.robeWood);
+  for (let y = y0, k = 0; y <= y1 - .02; y += .32, k++) {
+    fbox(g, W, t, D, cx, y, cz, FM.robeWood);
+    if (y + .3 < y1) for (let i = 0; i < n; i++) bookRow(g, x0 + t + (W - t) * i / n, x0 + (W - t) * (i + 1) / n, y + t, cz + .01, D - .04, seed + k * 7 + i * 3);
+  }
+  fbox(g, W, t, D, cx, y1 - t, cz, FM.robeWood);
+}
+Object.assign(FURN, {
+  library(g, w, d, fu) {
+    const H = fu.ceil - .005, nd = fu.nook_d, sd = fu.side_d, zb = d / 2, zf = zb - nd;   // south wall at +z
+    // reading nook across the south wall: drawers under, cushion, lined alcove, shelves above
+    fbox(g, w, .42, nd, 0, 0, zb - nd / 2, FM.robeWood);
+    [-.4, .4].forEach(x => { fbox(g, w / 2 - .06, .3, .02, x * w / .8 / 2.5, .06, zf - .002, FM.robeFront); fbox(g, .3, .015, .015, x * w / .8 / 2.5, .33, zf - .012, FM.brass); });
+    fbox(g, w - .04, .1, nd - .04, 0, .42, zb - nd / 2, FM.linen, .03);           // seat cushion
+    [-1, 1].forEach(s => { const p = fbox(g, .14, .4, .42, s * (w / 2 - .12), .5, zb - nd / 2 + .02, FM.fabric2, .06); p.rotation.y = s * .2; });   // cushions at each end
+    fbox(g, .45, .03, .5, w * .12, .52, zb - nd / 2, FM.duvet, .01);              // a throw
+    const alcoveTop = 1.5;
+    fbox(g, w, alcoveTop - .52, .02, 0, .52, zb - .01, FM.robeFront);              // lined back of the alcove
+    fbox(g, w, .04, nd, 0, alcoveTop, zb - nd / 2, FM.robeWood);                   // alcove head
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.035, 12, 8), FM.globe); lamp.position.set(0, alcoveTop - .05, zb - .25); g.add(lamp);
+    const top = new THREE.Group(); top.position.set(0, 0, zb - .175); top.rotation.y = Math.PI; g.add(top);   // back to the wall
+    shelvesUnit(top, -w / 2, w / 2, -.175, .175, alcoveTop + .04, H, 3);           // shelves over the nook
+    // floor-to-ceiling shelves down both side walls, from the nook to the opening
+    [-1, 1].forEach(s => {
+      const sub = new THREE.Group(); g.add(sub);
+      const L = zf + d / 2 - .05;                                                 // run length along z
+      sub.position.set(s * (w / 2 - sd / 2), 0, (zf - d / 2 + .05) / 2); sub.rotation.y = -s * Math.PI / 2;   // back against the side wall
+      shelvesUnit(sub, -L / 2, L / 2, -sd / 2, sd / 2, 0, H, s > 0 ? 11 : 29);
+    });
+    g.userData.ceilingish = true;
+  },
+  skyceil(g, w, d, fu) {                                 // flat ceiling with a skylight well and glass in the roof
+    const c = fu.ceil, [hx, hz, hw, hd] = fu.hole, t = .02, up = .65;
+    const a = shapeXY([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]],
+      [[[hx - hw / 2, hz - hd / 2], [hx - hw / 2, hz + hd / 2], [hx + hw / 2, hz + hd / 2], [hx + hw / 2, hz - hd / 2]]]);
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(a, { depth: t, bevelEnabled: false }), FM.ceilWhite);
+    m.rotation.x = Math.PI / 2; m.position.y = c + t; g.add(m);
+    [[hw, hz - hd / 2, 0], [hw, hz + hd / 2, 0], [hd, hx - hw / 2, 1], [hd, hx + hw / 2, 1]].forEach(([L, p, rot]) => {   // the well
+      const b = rot ? fbox(g, t, up, L, p, c, hz, FM.ceilWhite) : fbox(g, L, up, t, hx, c, p, FM.ceilWhite); b.castShadow = false;
+    });
+    const gl = fbox(g, hw, .01, hd, hx, c + up, hz, FM.gableGlass); gl.castShadow = false;
+    [[hw + .08, .05, hz - hd / 2 - .02], [hw + .08, .05, hz + hd / 2 + .02]].forEach(([L, T, z]) => fbox(g, L, .04, T, hx, c + up - .01, z, FM.frameBlack));
+    [hx - hw / 2 - .02, hx + hw / 2 + .02].forEach(x => fbox(g, .05, .04, hd, x, c + up - .01, hz, FM.frameBlack));
+    g.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    g.userData.ceiling = true; ceilingParts.push(g);
+  },
+});
 function furnitureModel(fu, y, ceil) {
   const g = new THREE.Group();
   (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, Object.assign({ ceil }, fu));
@@ -644,7 +879,8 @@ function build() {
     // each room's floor in its own pale colour, so the floor dimensions and room edges stand out
     L.rooms.forEach((r, i) => {
       const k = (name === "upper" ? 0 : 7) + i;
-      extrude(r.poly, [], f, f + 0.004, ROOM_MATS[k % ROOM_MATS.length], G, false);
+      const fin = (L.finishes || {})[r.name];
+      extrude(r.poly, [], f, f + 0.004, fin && FINISH[fin] ? FINISH[fin]() : ROOM_MATS[k % ROOM_MATS.length], G, false);
     });
     // walls
     L.walls.forEach(w => {
@@ -1762,6 +1998,7 @@ function lightSources() {
   for (const [lvl, L] of Object.entries(plan.levels)) (L.furniture || []).forEach(f => {
     const w2 = (lx, lz) => [f.x + lx * Math.cos(f.r) - lz * Math.sin(f.r), f.z + lx * Math.sin(f.r) + lz * Math.cos(f.r)];
     if (f.k === "ledstrip") for (let i = 0; i < 3; i++) { const [x, z] = w2(-f.w / 2 + f.w * (i + .5) / 3, 0); add(lvl, x, L.top - .03, z, "strip", LTYPE.strip.lm * f.w / 3, "LED strip"); }
+    if (f.k === "library") { const [x, z] = w2(0, f.d / 2 - .25); add(lvl, x, L.floor + 1.45, z, "globe", 300, "Nook reading light"); }
     if (f.k === "lockers") for (let i = 1; i < 4; i++) { const [x, z] = w2(-f.w / 2 + f.w * i / 4, f.d / 2 + .14); add(lvl, x, L.floor + 2.17, z, "globe", LTYPE.globe.lm, "Sconce"); }
   });
   return out;
@@ -1880,6 +2117,7 @@ const clock = new THREE.Clock();
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (mode === "walk") { move(dt); refreshDims(); } else { orbitMove(dt); orbit.update(); }
+  ceilingParts.forEach(c => c.visible = mode === "walk");   // ceilings only inside; the overview looks down into the rooms
   const c = document.getElementById("compass");
   const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
   c.style.transform = `rotate(${ang}rad)`;
