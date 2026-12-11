@@ -1802,11 +1802,22 @@ function distances(p) {
   return out;
 }
 // --- 3D markers ---
+function ceilingAt(lvl, x, z) {                         // absolute ceiling height: tray centre and cathedral vault are higher
+  const L = plan.levels[lvl];
+  for (const f of L.furniture || []) {
+    if (f.k === "tray" && Math.abs(x - f.x) < f.w / 2 - f.band && Math.abs(z - f.z) < f.d / 2 - f.band) return L.top + f.rise;
+    if (f.k === "vault" && x > f.x0 && x < f.x1 && z > f.inner_z[0] && z < f.inner_z[1]) {
+      const k = (f.apex - f.wall_top) / (f.ridge - f.x0);
+      return L.floor + f.wall_top + k * Math.min(x - f.x0, f.x1 - x);
+    }
+  }
+  return L.top;
+}
 function elMesh(p) {
   const t = ET[p.type], L = plan.levels[p.level], g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: t.col, roughness: .4, emissive: t.mount === "ceiling" ? t.col : 0x000000, emissiveIntensity: .35 });
   if (t.mount === "ceiling") {
-    const yc = L.top - 0.012;
+    const yc = ceilingAt(p.level, p.x, p.z) - 0.012;
     if (p.type === "pend") {
       const yb = L.floor + p.h / 1000;
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(.006, .006, Math.max(.05, yc - yb)), new THREE.MeshBasicMaterial({ color: 0x222222 }));
@@ -2221,7 +2232,7 @@ function lightSources() {
     nightNote = `${els.length} lights from your electrical layout`;
     els.forEach(p => {
       const L = plan.levels[p.level], wall = ET[p.type].mount === "wall";
-      const y = p.type === "dl" ? L.top - .03 : p.type === "pend" ? L.floor + (p.h || 1800) / 1000 - .12 : L.floor + (p.h || 1800) / 1000;
+      const y = p.type === "dl" ? ceilingAt(p.level, p.x, p.z) - .03 : p.type === "pend" ? L.floor + (p.h || 1800) / 1000 - .12 : L.floor + (p.h || 1800) / 1000;
       add(p.level, p.x + (wall ? (p.nx || 0) * .1 : 0), y, p.z + (wall ? (p.nz || 0) * .1 : 0), p.type, LTYPE[p.type].lm, ET[p.type].name);
     });
   } else if (fitL.length) {
