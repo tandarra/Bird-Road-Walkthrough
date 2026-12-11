@@ -432,9 +432,149 @@ const FURN = {
   stool(g) { stool(g, 0, 0); },
   block(g, w, d, fu) { fbox(g, w, fu.h || .75, d, 0, 0, 0, FM.oak, .02); },
 };
-function furnitureModel(fu, y) {
+// ---- designed joinery (Kurt's changes): mud room lockers, walk-in robe fit-out, master wet room ----
+Object.assign(FM, {
+  navy: new THREE.MeshStandardMaterial({ color: 0x3c4859, roughness: .55 }),
+  navyGroove: new THREE.MeshStandardMaterial({ color: 0x2c3644, roughness: .6 }),
+  brass: new THREE.MeshStandardMaterial({ color: 0xc19a5b, roughness: .3, metalness: .6 }),
+  basket: new THREE.MeshStandardMaterial({ color: 0xb8956a, roughness: .95 }),
+  basketRim: new THREE.MeshStandardMaterial({ color: 0x8c6d48, roughness: .95 }),
+  globe: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1d6, emissiveIntensity: .8, roughness: .3 }),
+  robeWood: new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: .45 }),
+  robeFront: new THREE.MeshStandardMaterial({ color: 0x4a3527, roughness: .4 }),
+  robeGlass: new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: .05, metalness: .2, transparent: true, opacity: .32, depthWrite: false }),
+  led: new THREE.MeshStandardMaterial({ color: 0xfff3dd, emissive: 0xffe2b0, emissiveIntensity: 1.2 }),
+  tile: new THREE.MeshStandardMaterial({ color: 0xcfccc5, roughness: .7 }),
+  showerGlass: new THREE.MeshStandardMaterial({ color: 0xcfe6ee, roughness: .02, metalness: .1, transparent: true, opacity: .22, side: THREE.DoubleSide, depthWrite: false }),
+});
+const CLOTHES = [0x2e3440, 0xe8e4dc, 0x8b7d6b, 0x5c6f82, 0xd9d2c3, 0x3d3d3d, 0xa8b4c0, 0x6e5a48, 0xf3f0ea, 0x4c5a3f];
+function garments(g, x0, x1, railY, len, d, seed) {
+  for (let x = x0 + .04, i = seed; x < x1 - .03; x += .055 + ((i * 37) % 5) * .006, i++) {
+    const L = len * (.75 + ((i * 13) % 5) * .06);
+    fbox(g, .022, L, d, x, railY - .04 - L, 0, new THREE.MeshStandardMaterial({ color: CLOTHES[i % CLOTHES.length], roughness: .95 }));
+  }
+}
+function folded(g, x, y, z, w, d, seed) {   // a stack of folded clothes on a shelf
+  const n = 2 + (seed % 3);
+  for (let i = 0; i < n; i++) fbox(g, w, .045, d, x, y + i * .047, z, new THREE.MeshStandardMaterial({ color: CLOTHES[(seed + i * 3) % CLOTHES.length], roughness: .95 }));
+}
+Object.assign(FURN, {
+  lockers(g, w, d) {                                   // four drop-zone lockers: baskets, bench, hooks, top cupboards
+    const n = 4, bw = w / n, t = .03, H = 2.42;
+    [-1, 1].forEach(s => fbox(g, t, H, d, s * (w / 2 - t / 2), 0, 0, FM.navy));
+    fbox(g, w, .06, d - .04, 0, 0, -.02, FM.navyGroove);                                  // kick
+    fbox(g, w - 2 * t, .02, d, 0, .06, 0, FM.navy);
+    fbox(g, w - 2 * t, H - .06, .012, 0, .06, -d / 2 + .006, FM.navy);                    // back
+    for (let x = -w / 2 + .1; x < w / 2 - .05; x += .1) fbox(g, .005, 1.5, .004, x, .46, -d / 2 + .014, FM.navyGroove); // tongue and groove
+    fbox(g, w - 2 * t, .045, d + .02, 0, .42, .01, FM.oak, .006);                         // bench seat
+    fbox(g, w - 2 * t, .03, d, 0, 1.95, 0, FM.navy);                                       // shelf over the hooks
+    fbox(g, w - 2 * t, .02, d, 0, 2.0, 0, FM.navy);
+    for (let i = 1; i < n; i++) {
+      const x = -w / 2 + bw * i;
+      fbox(g, t, 1.49, d - .02, x, .465, .01, FM.navy);                                   // bay dividers
+      fbox(g, t, .36, d - .02, x, .06, .01, FM.navy);                                     // cubby dividers
+    }
+    for (let i = 0; i < n; i++) {
+      const cx = -w / 2 + bw * (i + .5);
+      fbox(g, bw - .1, .28, d - .12, cx, .08, .02, FM.basket, .02);                       // basket
+      fbox(g, bw - .09, .03, d - .11, cx, .34, .02, FM.basketRim, .01);
+      [-1, 1].forEach(s => {                                                              // two brass hooks per person
+        const h = fcyl(g, .009, .009, .07, cx + s * bw * .2, 1.62, -d / 2 + .05, FM.brass, 8); h.rotation.x = Math.PI / 2; h.position.y = 1.62;
+        fcyl(g, .012, .012, .02, cx + s * bw * .2, 1.66, -d / 2 + .085, FM.brass, 8);
+      });
+      // top cupboard door with a recessed panel and a brass knob
+      fbox(g, bw - .02, .38, .02, cx, 2.03, d / 2 - .01, FM.navy);
+      fbox(g, bw - .12, .28, .01, cx, 2.08, d / 2 + .003, FM.navyGroove);
+      fcyl(g, .012, .012, .02, cx + (i % 2 ? -1 : 1) * (bw / 2 - .06), 2.14, d / 2 + .01, FM.brass, 10).rotation.x = Math.PI / 2;
+    }
+    fbox(g, w + .04, .05, d + .05, 0, H - .02, .025, FM.navy);                             // crown
+    for (let i = 1; i < n; i++) {                                                         // brass sconces with globes
+      const x = -w / 2 + bw * i;
+      fbox(g, .05, .07, .02, x, 2.18, d / 2 + .01, FM.brass);
+      fbox(g, .015, .015, .12, x, 2.21, d / 2 + .07, FM.brass);
+      const s = new THREE.Mesh(new THREE.SphereGeometry(.06, 20, 14), FM.globe); s.position.set(x, 2.17, d / 2 + .14); g.add(s);
+    }
+    // a jacket, a bag and a hat, so it reads as in use
+    fbox(g, .3, .6, .08, -w / 2 + bw * 2.5, 1.0, -d / 2 + .1, FM.fabric, .03);
+    fbox(g, .26, .3, .12, -w / 2 + bw * .5, 1.25, -d / 2 + .1, FM.basket, .04);
+    const hat = fcyl(g, .17, .17, .015, -w / 2 + bw * 1.5, 1.6, -d / 2 + .04, FM.fabric2, 24); hat.rotation.x = Math.PI / 2; hat.position.y = 1.6;
+  },
+  wic(g, w, d, fu) {                                    // walk-in robe joinery: dark timber, tinted glass doors, LED edges
+    const style = fu.style || "hang", H = style === "drawers" ? .85 : 2.4;
+    const n = Math.max(1, Math.round(w / (style === "drawers" ? .5 : .78))), bw = w / n, t = .025;
+    fbox(g, w, H, .015, 0, 0, -d / 2 + .0075, FM.robeWood);                               // back
+    fbox(g, w, .07, d - .02, 0, 0, 0, FM.black);                                           // plinth
+    for (let i = 0; i <= n; i++) fbox(g, t, H, d, -w / 2 + t / 2 + (w - t) * i / n, 0, 0, FM.robeWood);
+    fbox(g, w, .03, d, 0, H - .03, 0, FM.robeWood);
+    for (let i = 0; i < n; i++) {
+      const cx = -w / 2 + bw * (i + .5), iw = bw - t, x0 = cx - iw / 2, x1 = cx + iw / 2;
+      if (style === "drawers") {
+        for (let k = 0; k < 3; k++) {
+          fbox(g, iw - .006, .24, .02, cx, .08 + k * .25, d / 2 - .01, FM.robeFront);
+          fbox(g, iw * .5, .012, .015, cx, .08 + k * .25 + .19, d / 2 + .006, FM.brass);
+        }
+        continue;
+      }
+      const drawers = style === "glass" || i % 2 === 1;
+      if (drawers) {                                                                      // drawer base
+        fbox(g, iw, .02, d - .02, cx, .78, 0, FM.robeWood);
+        for (let k = 0; k < 3; k++) {
+          fbox(g, iw - .006, .22, .02, cx, .08 + k * .232, d / 2 - .01, FM.robeFront);
+          fbox(g, iw * .5, .012, .015, cx, .08 + k * .232 + .17, d / 2 + .006, FM.brass);
+        }
+      }
+      if (style === "hang") {
+        fbox(g, iw, .025, d - .03, cx, 2.12, 0, FM.robeWood);                             // top shelf
+        folded(g, cx - iw * .22, 2.145, 0, iw * .36, d * .7, i * 7);
+        folded(g, cx + iw * .2, 2.145, 0, iw * .36, d * .7, i * 7 + 2);
+        const rail = y => { const r = fcyl(g, .012, .012, iw, cx, y, 0, FM.chrome, 8); r.rotation.z = Math.PI / 2; r.position.y = y; };
+        if (drawers) { rail(2.0); garments(g, x0, x1, 2.0, 1.05, d * .78, i * 11); }
+        else { rail(2.0); rail(1.0); garments(g, x0, x1, 2.0, .9, d * .78, i * 11); garments(g, x0, x1, 1.0, .75, d * .78, i * 11 + 5); }
+      } else {                                                                            // glass-fronted shelves: folded clothes and shoes
+        for (let y = 1.12, k = 0; y < H - .1; y += .33, k++) {
+          fbox(g, iw, .02, d - .03, cx, y - .02, 0, FM.robeWood);
+          if (k < 1) for (let s = 0; s < Math.floor(iw / .14); s++) fbox(g, .09, .09, .26, x0 + .08 + s * .14, y, 0, CLOTHES[(s + i) % 4] ? new THREE.MeshStandardMaterial({ color: CLOTHES[(s * 3 + i) % CLOTHES.length], roughness: .6 }) : FM.dark, .02);
+          else folded(g, cx, y, 0, iw * .6, d * .7, i * 5 + k);
+        }
+      }
+      // tinted glass door with a slim timber frame, LED strip down both inside edges
+      fbox(g, iw - .008, H - (drawers ? .86 : .1), .006, cx, drawers ? .82 : .08, d / 2 - .004, FM.robeGlass);
+      [-1, 1].forEach(s => fbox(g, .012, H - (drawers ? .9 : .14), .012, cx + s * (iw / 2 - .015), drawers ? .84 : .1, d / 2 - .03, FM.led));
+      fbox(g, .012, .35, .02, cx + (i % 2 ? -1 : 1) * (iw / 2 - .05), 1.25, d / 2 + .006, FM.brass);
+    }
+    if (style === "drawers") {                                                            // top, with a tray and a lamp
+      fbox(g, w + .01, .03, d, 0, H, 0, FM.robeFront);
+      fbox(g, .35, .03, .22, -w * .2, H + .03, 0, FM.black, .01);
+      fcyl(g, .06, .07, .03, w * .25, H + .03, 0, FM.brass, 16);
+    }
+  },
+  ledstrip(g, w, d, fu) { fbox(g, w, .012, d, 0, (fu.ceil || 2.45) - .013, 0, FM.led); },
+  walkin(g, w, d, fu) {                                 // wet room: tiled floor, glass screen + hinged glass door, rain head, mixer
+    fbox(g, w, .006, d, 0, 0, 0, FM.tile);
+    const [z0, z1] = fu.door, x = w / 2 - .01, H = 2.0;
+    [[-d / 2, z0], [z1, d / 2]].forEach(([a, b]) => {
+      if (b - a > .02) { fbox(g, .01, H, b - a, x, 0, (a + b) / 2, FM.showerGlass); fbox(g, .02, .02, b - a, x, 0, (a + b) / 2, FM.chrome); }
+    });
+    const door = new THREE.Group(); door.position.set(x, 0, z1); door.rotation.y = -.56; g.add(door);   // drawn ajar
+    fbox(door, .01, H - .02, z1 - z0, 0, .01, -(z1 - z0) / 2, FM.showerGlass);
+    fbox(door, .02, .3, .02, .025, .95, -(z1 - z0) + .06, FM.chrome);
+    [0, 1].forEach(k => fbox(door, .03, .06, .02, -.01, k ? H - .3 : .2, -.01, FM.chrome));
+    const [dx, dz] = fu.drain;
+    fbox(g, .14, .004, .14, dx, .006, dz, FM.steel);
+    const ceil = fu.ceil || 2.45;
+    fcyl(g, .012, .012, ceil - 2.22, dx, 2.22, dz, FM.chrome, 8);                        // ceiling rain head over the drain
+    fcyl(g, .16, .16, .012, dx, 2.21, dz, FM.chrome, 32);
+    const [mx, mz] = fu.mixer;                                                            // wall mixer, rail and hand shower
+    const plate = fcyl(g, .07, .07, .012, mx, 1.1, mz - .006, FM.chrome, 24); plate.rotation.x = Math.PI / 2; plate.position.y = 1.1;
+    fbox(g, .02, .02, .09, mx + .03, 1.09, mz - .055, FM.chrome);
+    fcyl(g, .011, .011, .75, mx + .25, 1.15, mz - .03, FM.chrome, 8);
+    fbox(g, .05, .2, .04, mx + .25, 1.55, mz - .06, FM.chrome, .015);
+    fbox(g, .3, .12, .1, mx - .35, 1.2, mz - .05, FM.tile);                               // niche ledge
+  },
+});
+function furnitureModel(fu, y, ceil) {
   const g = new THREE.Group();
-  (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, fu);
+  (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, Object.assign({ ceil }, fu));
   g.position.set(fu.x, y + .002, fu.z); g.rotation.y = -fu.r;
   g.userData.kind = fu.k;
   return g;
@@ -522,7 +662,7 @@ function build() {
     if (name === "upper") L.columns.forEach(c => extrude(c, [], plan.levels.lower.floor, top, M.pier, G));
     // furniture from the concept drawings (each piece modelled from its kind, size and facing)
     G.add(furnGroups[name]);
-    (L.furniture || []).forEach(fu => furnGroups[name].add(furnitureModel(fu, f)));
+    (L.furniture || []).forEach(fu => furnGroups[name].add(furnitureModel(fu, f, L.top - L.floor)));
     // room labels
     L.rooms.forEach((r, i) => {
       r.level = name; r.idx = i;
