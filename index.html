@@ -26,6 +26,14 @@
   #cross::before, #cross::after { content: ""; position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
   #cross::before { left: 8px; top: 0; width: 2px; height: 18px; }
   #cross::after { top: 8px; left: 0; height: 2px; width: 18px; }
+  #night { position: fixed; left: 10px; top: max(10px, env(safe-area-inset-top)); max-width: min(360px, 70vw); display: none; background: var(--bg); border-radius: 12px; z-index: 6; padding: 8px 10px; font-size: 13px; line-height: 1.6; }
+  #night select, #night button { font: inherit; background: #0007; color: var(--fg); border: 1px solid #fff3; border-radius: 8px; padding: 2px 6px; }
+  #night button.on { background: var(--acc); color: #111; border-color: var(--acc); }
+  #night input[type=range] { vertical-align: middle; width: 110px; }
+  #night .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 6px; vertical-align: -1px; }
+  #night .legend { font-size: 11px; }
+  .lbl.lux.ok { background: rgba(46,125,50,.85); }
+  .lbl.lux.low { background: rgba(191,54,12,.88); }
   .lbl { font: 600 12px system-ui, sans-serif; color: #fff; background: rgba(20,24,28,.78); padding: 2px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
   .lbl.room { font-size: 13px; background: rgba(245,166,35,.92); color: #111; }
   .lbl.dim { background: rgba(0,0,0,.72); color: #ffd27a; }
@@ -114,6 +122,7 @@
   <button id="bFit" style="display:none">Fittings</button>
   <button id="bEl" style="display:none">Electrical</button>
   <button id="bDone" style="display:none">Done</button>
+  <button id="bNight">Day</button>
   <button id="bClear">Clear</button>
 </div>
 
@@ -947,6 +956,7 @@ function showLevel(v) {
   groups.lower.visible = v !== "upper" || mode === "walk";
   levels.upper && (levels.upper.roomLabels.visible = v !== "lower" && mode === "orbit");
   levels.lower && (levels.lower.roomLabels.visible = v === "lower" && mode === "orbit");
+  try { if (luxOn) ["upper", "lower"].forEach(l => levels[l] && (levels[l].roomLabels.visible = false)); } catch (e) {}
 }
 
 function blocked(from, dir, dist) {
@@ -979,7 +989,7 @@ function move(dt) {
 }
 
 // keyboard + mouse (desktop)
-addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyU") toggleFurn(); if (e.code === "KeyE" && edb) toggleEl(); });
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyU") toggleFurn(); if (e.code === "KeyN") setNight(!night); if (e.code === "KeyL" && night && (fit || edb)) toggleLux(); if (e.code === "KeyE" && edb) toggleEl(); });
 addEventListener("keyup", e => { keys[e.code] = false; });
 renderer.domElement.addEventListener("click", e => {
   if (isTouch) return;
@@ -1138,6 +1148,7 @@ function buildFittings() {
     const m = markerFor(itemsById[u.id], u); fitGroups[u.level].add(m); fitMeshes.push(m); u.mesh = m;
   });
   document.getElementById("bFit").style.display = "inline-block";
+  setTimeout(() => { try { refreshLights(); } catch (e) {} }, 0);
   renderFitPanel(); syncFitVis();
 }
 function roomNow() {
@@ -1383,6 +1394,7 @@ function elMesh(p) {
   return g;
 }
 function rebuildEl() {
+  setTimeout(() => { try { refreshLights(); } catch (e) {} }, 0);   // night mode: the electrical layout is the light source
   // CSS2D tags only leave the page when they themselves are removed, so take them out first
   [elGroups.upper, elGroups.lower].forEach(G => G.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }));
   elGroups.upper.clear(); elGroups.lower.clear(); elMeshes.length = 0;
@@ -1676,6 +1688,176 @@ addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
 });
+
+// ---------- day / night and lighting check ----------
+// Light output and lux targets are rules of thumb for a home, to see where a room needs more light, not a lighting design.
+const LTYPE = {
+  dl:    { name: "Downlight", lm: 650, half: .55 },          // ~9 W LED, ~60-70 deg beam
+  pend:  { name: "Pendant", lm: 800, half: 1.35 },
+  wl:    { name: "Wall light", lm: 400, half: 1.3 },
+  ext:   { name: "Outdoor light", lm: 600, half: 1.3 },
+  strip: { name: "LED strip", lm: 500, half: 1.45 },        // per metre
+  globe: { name: "Sconce", lm: 350, half: 1.5 },
+};
+const LUX_TARGET = [[/kitchen/i, 300], [/office|study/i, 300], [/bath|ensuite|\bwc\b|toilet/i, 200], [/laundry/i, 200],
+  [/living|lounge|dining/i, 150], [/robe|pantry|mud/i, 150], [/bed/i, 100], [/theat/i, 50], [/hall|entry|stair/i, 100], [/.*/, 100]];
+const luxTarget1 = name => LUX_TARGET.find(([re]) => re.test(name))[1];
+const luxTarget = name => Math.min(...name.split(" / ").map(luxTarget1));   // open plan: the general level (task lighting is extra)
+const K_LUX = 0.0084;                                    // scene units per lux: ~300 lx reads as a well-lit white wall
+let night = false, lightSrc = "auto", luxOn = false, nightGain = 1, nightNote = "";
+const NPOOL = isTouch ? 6 : 12, NSHADOW = isTouch ? 0 : 4;
+const pool = [];
+for (let i = 0; i < NPOOL; i++) {
+  const s = new THREE.SpotLight(0xffe4c4, 0, 0, .6, .5, 2);
+  s.castShadow = i < NSHADOW; s.shadow.mapSize.set(512, 512); s.shadow.bias = -0.0008; s.shadow.camera.near = .05;
+  s.visible = false; scene.add(s); scene.add(s.target); pool.push(s);
+}
+const dayLook = { bg: 0xbfd9ea, hemi: 1.5, amb: .35, sun: 1.4 };
+const hemiL = scene.children.find(o => o.isHemisphereLight), ambL = scene.children.find(o => o.isAmbientLight);
+const glowMat = new THREE.MeshBasicMaterial({ color: 0xfff1d8 });
+const glows = new THREE.Group(); glows.visible = false; scene.add(glows);
+const luxParts = [];
+let sources = [];
+const nightEl = document.createElement("div"); nightEl.id = "night"; document.body.appendChild(nightEl);
+
+function roomName(lvl, x, z) { const r = roomAt(x, z, lvl); return r ? r.name : null; }
+function lightSources() {
+  const out = [], add = (level, x, y, z, type, lm, label) => out.push({ level, x, y, z, type, lm, label, room: roomName(level, x, z) });
+  const els = Object.values(pts).filter(p => ["dl", "pend", "wl", "ext"].includes(p.type) && plan.levels[p.level]);
+  const fitL = fit ? fit.positions.filter(u => itemsById[u.id] && itemsById[u.id].category === "Lighting") : [];
+  const useEl = lightSrc === "layout" || (lightSrc === "auto" && els.length > 0);
+  if (useEl) {
+    nightNote = `${els.length} lights from your electrical layout`;
+    els.forEach(p => {
+      const L = plan.levels[p.level], wall = ET[p.type].mount === "wall";
+      const y = p.type === "dl" ? L.top - .03 : p.type === "pend" ? L.floor + (p.h || 1800) / 1000 - .12 : L.floor + (p.h || 1800) / 1000;
+      add(p.level, p.x + (wall ? (p.nx || 0) * .1 : 0), y, p.z + (wall ? (p.nz || 0) * .1 : 0), p.type, LTYPE[p.type].lm, ET[p.type].name);
+    });
+  } else if (fitL.length) {
+    nightNote = `${fitL.length} lights from the schedule allowance (rough positions)`;
+    fitL.forEach(u => {
+      const it = itemsById[u.id], d = it.description.toLowerCase(), L = plan.levels[u.level];
+      const type = /pendant/.test(d) ? "pend" : /strip|step|batten/.test(d) ? "strip" : /exterior|path|garden|outdoor/.test(d) ? "ext" : /wall|reading/.test(d) ? "wl" : "dl";
+      const y = /ceiling/.test(it.mount_height_mm) || type === "dl" ? L.top - .03 : type === "pend" ? L.floor + 1.8 : L.floor + Math.max(.3, (u.h || 1800) / 1000);
+      add(u.level, u.x, y, u.y, type, type === "strip" ? LTYPE.strip.lm * 1.5 : /path|garden/.test(d) ? 150 : LTYPE[type].lm, it.description);
+    });
+  } else nightNote = edb ? "No lights placed yet: add downlights, pendants and wall lights with Electrical" : "Joinery lights only";
+  // lights built into the joinery (robe LED strips, mud room sconces)
+  for (const [lvl, L] of Object.entries(plan.levels)) (L.furniture || []).forEach(f => {
+    const w2 = (lx, lz) => [f.x + lx * Math.cos(f.r) - lz * Math.sin(f.r), f.z + lx * Math.sin(f.r) + lz * Math.cos(f.r)];
+    if (f.k === "ledstrip") for (let i = 0; i < 3; i++) { const [x, z] = w2(-f.w / 2 + f.w * (i + .5) / 3, 0); add(lvl, x, L.top - .03, z, "strip", LTYPE.strip.lm * f.w / 3, "LED strip"); }
+    if (f.k === "lockers") for (let i = 1; i < 4; i++) { const [x, z] = w2(-f.w / 2 + f.w * i / 4, f.d / 2 + .14); add(lvl, x, L.floor + 2.17, z, "globe", LTYPE.globe.lm, "Sconce"); }
+  });
+  return out;
+}
+const candela = s => s.lm / (2 * Math.PI * (1 - Math.cos(LTYPE[s.type].half)));
+function buildGlows() {
+  glows.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }); glows.clear();
+  sources.forEach(s => {
+    const g = s.type === "dl" ? new THREE.CylinderGeometry(.045, .045, .01, 16) : new THREE.SphereGeometry(s.type === "strip" ? .02 : .05, 12, 8);
+    const m = new THREE.Mesh(g, glowMat); m.position.set(s.x, s.y + (s.type === "dl" ? .02 : 0), s.z); m.userData.level = s.level; glows.add(m);
+  });
+}
+function assignPool() {
+  if (!night) return;
+  const lvl = currentLevel(), here = mode === "walk" ? camera.position : orbit.target;
+  const room = lvl ? roomName(lvl, camera.position.x, camera.position.z) : null;
+  const shown = s => (s.level === "upper" ? groups.upper.visible : groups.lower.visible) && (!lvl || s.level === lvl || mode !== "walk");
+  const pick = sources.filter(shown).map(s => ({ s, k: (room && s.room === room ? 0 : 100) + Math.hypot(s.x - here.x, s.z - here.z) + Math.abs(s.y - here.y) }))
+    .sort((a, b) => a.k - b.k).slice(0, NPOOL);
+  pool.forEach((L, i) => {
+    const p = pick[i];
+    L.visible = true;
+    if (!p) { L.intensity = 0; return; }
+    const s = p.s, half = LTYPE[s.type].half;
+    L.position.set(s.x, s.y - .04, s.z); L.target.position.set(s.x, s.y - 3, s.z); L.target.updateMatrixWorld();
+    L.angle = Math.min(half, Math.PI / 2 - .01); L.penumbra = s.type === "dl" ? .55 : .9;
+    L.intensity = candela(s) * K_LUX * Math.PI * nightGain;
+  });
+  glows.children.forEach(m => m.visible = (m.userData.level === "upper" ? groups.upper.visible : groups.lower.visible));
+}
+function setNight(on) {
+  night = on;
+  document.getElementById("bNight").classList.toggle("on", on);
+  document.getElementById("bNight").textContent = on ? "Night" : "Day";
+  const bg = on ? 0x0a1020 : dayLook.bg;
+  scene.background.setHex(bg); scene.fog.color.setHex(bg);
+  hemiL.intensity = on ? .05 : dayLook.hemi; hemiL.color.setHex(on ? 0x5a6a9a : 0xffffff);
+  ambL.intensity = on ? .015 : dayLook.amb;
+  sun.intensity = on ? .12 : dayLook.sun; sun.color.setHex(on ? 0xaab8ff : 0xffffff);
+  if (on) { sources = lightSources(); buildGlows(); assignPool(); }
+  else { pool.forEach(L => { L.visible = false; L.intensity = 0; }); if (luxOn) toggleLux(); }
+  glows.visible = on;
+  renderNight();
+}
+function renderNight() {
+  nightEl.style.display = night ? "block" : "none";
+  if (!night) return;
+  const hasEl = edb && Object.values(pts).some(p => ["dl", "pend", "wl", "ext"].includes(p.type)), hasFit = !!fit;
+  nightEl.innerHTML = `<b>Night</b> <span style="color:#9aa5ad">${nightNote}</span><br>` +
+    ((hasEl || hasFit) ? `<label>Lights from <select id="nSrc"><option value="auto">Best available</option>` +
+      (edb ? `<option value="layout">My electrical layout</option>` : "") + (hasFit ? `<option value="schedule">Schedule allowance</option>` : "") + `</select></label><br>` : "") +
+    `<label>Brightness <input id="nGain" type="range" min="0.25" max="4" step="0.05" value="${nightGain}"></label> ` +
+    ((hasEl || hasFit) ? `<button id="nLux" class="${luxOn ? "on" : ""}">Lux map</button>` : "") +
+    (luxOn ? `<div class="legend"><i style="background:#d84315"></i>under half the target <i style="background:#f9a825"></i>under target <i style="background:#43a047"></i>on target <i style="background:#e3f2fd"></i>bright</div>` +
+      `<div style="color:#9aa5ad;font-size:11px">Average on the floor (direct + ~25% bounce) vs a rule-of-thumb target: kitchen / office 300, bathroom / laundry 200, living 150, bedroom / hall 100 lx</div>` : "") +
+    ((hasEl || hasFit) ? `<div style="color:#9aa5ad;font-size:11px">Live lighting shows the ${NPOOL} lights nearest you; the lux map counts every light.</div>` : "");
+  const sel = nightEl.querySelector("#nSrc"); if (sel) { sel.value = lightSrc; sel.onchange = () => { lightSrc = sel.value; refreshLights(); }; }
+  nightEl.querySelector("#nGain").oninput = e => { nightGain = +e.target.value; assignPool(); };
+  const nl = nightEl.querySelector("#nLux"); if (nl) nl.onclick = toggleLux;
+}
+function refreshLights() { if (!night) return; sources = lightSources(); buildGlows(); assignPool(); if (luxOn) buildLux(); renderNight(); }
+function clearLux() {
+  luxParts.forEach(g => { g.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }); g.removeFromParent(); }); luxParts.length = 0;
+}
+function toggleLux() {
+  luxOn = !luxOn; if (luxOn) buildLux(); else clearLux(); renderNight();
+  ["upper", "lower"].forEach(l => levels[l] && (levels[l].roomLabels.visible = false));   // the lux labels carry the room names
+  if (!luxOn) showLevel(document.getElementById("sLevel").value);
+}
+function luxColour(r) {
+  if (r < .5) return [216, 67, 21]; if (r < .85) return [249, 168, 37]; if (r < 1.6) return [67, 160, 71]; return [227, 242, 253];
+}
+function buildLux() {
+  clearLux();
+  const RES = .2;
+  for (const [lvl, L] of Object.entries(plan.levels)) {
+    const xs = L.rooms.flatMap(r => r.poly.map(p => p[0])), zs = L.rooms.flatMap(r => r.poly.map(p => p[1]));
+    const x0 = Math.min(...xs), z0 = Math.min(...zs), nx = Math.ceil((Math.max(...xs) - x0) / RES), nz = Math.ceil((Math.max(...zs) - z0) / RES);
+    const cv = document.createElement("canvas"); cv.width = nx; cv.height = nz;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(nx, nz);
+    const src = sources.filter(s => s.level === lvl);
+    const stats = L.rooms.map(r => ({ r, sum: 0, n: 0, min: 1e9, lm: src.filter(s => s.room === r.name && inPoly(s.x, s.z, r.poly)).reduce((a, s) => a + s.lm, 0) }));
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const x = x0 + (i + .5) * RES, z = z0 + (j + .5) * RES;
+      const st = stats.find(t => inPoly(x, z, t.r.poly)); if (!st) continue;
+      let E = .25 * st.lm / Math.max(1, st.r.area);                 // light bounced off walls and ceiling
+      for (const s of src) {
+        if (!inPoly(s.x, s.z, st.r.poly)) continue;                   // walls block light from other rooms
+        const dx = x - s.x, dz = z - s.z, h = s.y - L.floor, d2 = dx * dx + dz * dz + h * h, d = Math.sqrt(d2);
+        const th = Math.acos(h / d), half = LTYPE[s.type].half;
+        const f = th < half * .7 ? 1 : th < half ? (half - th) / (half * .3) : 0;
+        E += candela(s) * f * (h / d) / d2;
+      }
+      st.sum += E; st.n++; st.min = Math.min(st.min, E);
+      const c = luxColour(E / luxTarget(st.r.name)), k = 4 * (j * nx + i);
+      img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 165;
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(nx * RES, nz * RES), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x0 + nx * RES / 2, L.floor + .03, z0 + nz * RES / 2); m.renderOrder = 2;
+    const g = new THREE.Group(); g.add(m); luxParts.push(g);
+    (lvl === "upper" ? groups.upper : groups.lower).add(g);
+    stats.forEach(t => {
+      if (!t.n || t.r.area < 1.2) return;
+      const avg = t.sum / t.n, tgt = luxTarget(t.r.name), ok = avg >= tgt * .85;
+      const lb = label(`${t.r.name.split(" / ")[0]}: ${Math.round(avg)} lx ${ok ? "✓" : "– aim " + tgt}`, "lux " + (ok ? "ok" : "low"), new THREE.Vector3(t.r.centre[0], L.floor + .1, t.r.centre[1]), g);
+    });
+  }
+}
+document.getElementById("bNight").onclick = () => setNight(!night);
+setInterval(() => { if (night) assignPool(); }, 300);
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
