@@ -770,7 +770,7 @@ Object.assign(FURN, {
     g.userData.ceiling = true; ceilingParts.push(g);
   },
   mediawall(g, w, d, fu) {                              // plastered chimney breast: linear fireplace, TV above, hearth
-    const H = fu.ceil || 2.455;
+    const H = fu.ceil || 2.7;
     fbox(g, w, H, d, 0, 0, 0, FM.gableWall);
     fbox(g, w + .3, .08, .4, 0, 0, d / 2 + .2, FM.hearth);                       // floating hearth
     fbox(g, 1.2, .4, .012, 0, .4, d / 2 + .001, FM.black);                       // firebox
@@ -780,7 +780,7 @@ Object.assign(FURN, {
     fbox(g, 1.27, .7, .002, 0, 1.165, d / 2 + .042, FM.mirror);
   },
   stonefire(g, w, d, fu) {                              // stone chimney breast: raised hearth, timber mantel beam, firebox
-    const H = (fu.ceil || 2.455) + d + .05;            // up into the raked ceiling
+    const H = (fu.ceil || 2.7) + d + .05;            // up into the raked ceiling
     const tx = stoneTex().clone(); tx.needsUpdate = true; tx.repeat.set(w / 1.4, H / 1.4);
     const ts = stoneTex().clone(); ts.needsUpdate = true; ts.repeat.set(d / 1.4, H / 1.4);
     const sm = new THREE.MeshStandardMaterial({ map: tx, roughness: .9 }), ss = new THREE.MeshStandardMaterial({ map: ts, roughness: .9 });
@@ -1042,6 +1042,10 @@ function build() {
       (r.floor || [{ outer: r.poly, holes: [] }]).forEach(p => { const m = extrude(p.outer, p.holes, f, f + 0.004, mat, G, false); if (fin === "lower") lowerFloors.push(m); });
     });
     buildTiles(L, G);                                     // tiled bathroom walls
+    if (L.ceilings && L.ceilings.length) {                // flat ceilings (inside / walk mode only)
+      const cg = new THREE.Group(); G.add(cg); cg.userData.ceiling = true; ceilingParts.push(cg);
+      L.ceilings.forEach(c => { const m = extrude(c.outer, c.holes, top - .012, top - .002, FM.ceilWhite, cg, false); if (m) m.castShadow = false; });
+    }
     // walls
     L.walls.forEach(w => {
       extrude(w.outer, w.holes, f, top, M.wall, G);
@@ -1057,6 +1061,20 @@ function build() {
         const t = 0.012, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
         if (o.axis === "x") boxMesh(x0, cz - t, x1, cz + t, f + o.sill, f + o.head, M.glass, G);
         else boxMesh(cx - t, z0, cx + t, z1, f + o.sill, f + o.head, M.glass, G);
+      }
+      if (o.pocket) {                                     // cavity-slider (pocket) door: leaf slid nearly into the wall, flush pull showing
+        const a = o.axis === "x", t = .035, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = a ? x1 - x0 : z1 - z0;
+        const dir = { W: -1, E: 1, N: -1, S: 1 }[o.pocket] || -1, show = .12;    // 120 of the leaf left in the opening
+        const e = (a ? (dir < 0 ? x0 : x1) : (dir < 0 ? z0 : z1)) - dir * show;
+        if (a) boxMesh(Math.min(e, e + dir * show), cz - t / 2, Math.max(e, e + dir * show), cz + t / 2, f, f + o.head - .01, FM.white, G, false);
+        else boxMesh(cx - t / 2, Math.min(e, e + dir * show), cx + t / 2, Math.max(e, e + dir * show), f, f + o.head - .01, FM.white, G, false);
+        const px = a ? e - dir * -.03 : cx, pz = a ? cz : e - dir * -.03;
+        [-1, 1].forEach(s => { const m = new THREE.Mesh(new THREE.BoxGeometry(a ? .02 : .006, .16, a ? .006 : .02), FM.steel); m.position.set(a ? e + dir * .04 : cx + s * (t / 2 + .002), f + 1.0, a ? cz + s * (t / 2 + .002) : e + dir * .04); G.add(m); });
+        // jamb and head trims each side of the opening
+        [-1, 1].forEach(s => {
+          if (a) { boxMesh(x0 - .02, z0 - .012, x1 + .02, z0, f + o.head, f + o.head + .07, FM.white, G, false); boxMesh(x0 - .02, z1, x1 + .02, z1 + .012, f + o.head, f + o.head + .07, FM.white, G, false); }
+          else { boxMesh(x0 - .012, z0 - .02, x0, z1 + .02, f + o.head, f + o.head + .07, FM.white, G, false); boxMesh(x1, z0 - .02, x1 + .012, z1 + .02, f + o.head, f + o.head + .07, FM.white, G, false); }
+        });
       }
       [[x0, z0], [x1, z0], [x0, z1], [x1, z1]].forEach(([x, z]) => {
         snapPoints.push(new THREE.Vector3(x, f + o.head, z)); if (o.sill > 0) snapPoints.push(new THREE.Vector3(x, f + o.sill, z));
