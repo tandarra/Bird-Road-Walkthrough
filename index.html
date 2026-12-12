@@ -56,6 +56,26 @@
   #xr button { background: #fff2; color: var(--fg); border: 0; border-radius: 8px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
   #xr button.on { background: var(--acc); color: #111; }
   .lbl.xr { font-size: 11px; background: rgba(10,14,18,.82); border: 1px solid rgba(255,255,255,.25); }
+  #bd { position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); width: min(360px, 92vw); max-height: 62vh; display: none; flex-direction: column; background: var(--bg); color: var(--fg); border-radius: 12px; z-index: 8; overflow: hidden; font-size: 13px; }
+  #bd .hd { padding: 9px 11px 4px; } #bd .hd b { font-size: 14px; } #bd .hd .k { color: var(--muted); font-size: 12px; }
+  #bd .how { padding: 0 11px 6px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+  #bd .st { padding: 0 11px 6px; font-weight: 600; font-size: 12.5px; }
+  #bd .ctl { display: flex; gap: 5px; align-items: center; padding: 0 9px 6px; flex-wrap: wrap; }
+  #bd button, #cl button { background: #fff2; color: var(--fg); border: 0; border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+  #bd button.on { background: var(--acc); color: #111; }
+  #bd select { background: #fff2; color: var(--fg); border: 0; border-radius: 8px; padding: 5px; font: inherit; font-size: 12px; }
+  #bd input[type=range] { width: calc(100% - 22px); margin: 0 11px 6px; }
+  #bd .stages { overflow: auto; border-top: 1px solid rgba(255,255,255,.1); padding: 3px 0; }
+  #bd .stages div { padding: 4px 11px; cursor: pointer; display: flex; gap: 7px; } #bd .stages div:hover { background: #fff1; }
+  #bd .stages div.cur { color: var(--acc); font-weight: 600; } #bd .stages div.done { opacity: .55; }
+  #bd .foot { padding: 6px 11px 9px; color: var(--muted); font-size: 11px; border-top: 1px solid rgba(255,255,255,.1); }
+  #cl { position: fixed; inset: max(12px, env(safe-area-inset-top)) 12px 12px 12px; display: none; flex-direction: column; background: rgb(30, 34, 38); color: var(--fg); border-radius: 12px; z-index: 20; overflow: hidden; font-size: 13px; }
+  #cl .top { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.12); flex-wrap: wrap; }
+  #cl .top button.on { background: var(--acc); color: #111; }
+  #cl .body { overflow: auto; padding: 10px 12px; }
+  #cl table { border-collapse: collapse; width: 100%; font-size: 12.5px; } #cl th, #cl td { text-align: left; padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,.08); white-space: nowrap; }
+  #cl th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: rgb(30, 34, 38); }
+  #cl h3 { margin: 14px 0 6px; font-size: 14px; } #cl p { color: var(--muted); margin: 4px 0 8px; line-height: 1.4; }
   #fit { position: fixed; right: 10px; top: max(10px, env(safe-area-inset-top)); width: min(330px, 46vw); max-height: 62vh; display: none; flex-direction: column; background: var(--bg); border-radius: 12px; z-index: 6; overflow: hidden; }
   #fit .top { padding: 8px 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid rgba(255,255,255,.1); }
   #fit input[type=search] { flex: 1; min-width: 90px; background: #0007; color: var(--fg); border: 1px solid #fff3; border-radius: 8px; padding: 5px 8px; font: inherit; }
@@ -125,6 +145,8 @@
 <div id="fit"></div>
 <button id="act"></button>
 <div id="xr"></div>
+<div id="bd"></div>
+<div id="cl"></div>
 <div id="el"></div>
 <div id="ecard"></div>
 <div id="fcard"></div>
@@ -138,6 +160,7 @@
   <button id="bFurn" class="on">Furniture</button>
   <button id="bFit" style="display:none">Fittings</button>
   <button id="bXray" style="display:none" title="See through the walls to the services (key R)">X-ray</button>
+  <button id="bBuild" title="Watch it being built, step by step, with the cut lists (key B)">Build</button>
   <button id="bEl" style="display:none">Electrical</button>
   <button id="bDone" style="display:none">Done</button>
   <select id="sFloor" title="Downstairs floors (not decided yet)"><option value="concrete">Downstairs: polished concrete</option><option value="oak-grey">Downstairs: oak</option></select>
@@ -2238,11 +2261,12 @@ function railMesh(G, xa, ya, xb, yb, z, face) {          // a recessed handrail 
   mk(.012, .006, .022, FM.led, .004);                  // LED strip in the top of the slot
   mk(.03, .004, -.012, FM.walnut, .005);               // timber grip at the back of the slot
 }
+let stairG = null;
 function buildStairs() {
   const S = plan.stairs; if (!S) return;
   const { x_w, x_l, x_e, z_n, z_s, treads: n, risers } = S, R = (S.top - S.bottom) / risers, g = (x_l - x_w) / n, b = S.bottom;
   const G = new THREE.Group(), GU = groups.upper, [s0, s1] = S.spine, top = S.top + S.barrier;
-  scene.add(G);                                          // its own group: seen through the stairwell whichever floor is shown
+  scene.add(G); stairG = G;                              // its own group: seen through the stairwell whichever floor is shown
   const tread = (x0, x1, z0, z1, h) => {
     boxMesh(x0, z0, x1, z1, b, h - .035, FM.white, G, false);                  // painted riser / closed stringer
     boxMesh(x0 - .025, z0, x1, z1, h - .035, h, FM.oak, G, false);             // oak tread with a nosing
@@ -2560,8 +2584,7 @@ function xrOutside(lvl, x, z) {     // nearest point on the outside wall line, a
   let ox = best[0] - x, oz = best[1] - z; const n = Math.hypot(ox, oz) || 1; ox /= n; oz /= n;
   return { wall: best, out: [best[0] + ox * .45, best[1] + oz * .45] };
 }
-function xrBuild() {
-  [xrGroups.upper, xrGroups.lower].forEach(g => { while (g.children.length) { const c = g.children.pop(); if (c.isInstancedMesh) c.dispose(); } });
+function xrCompute() {                                 // the draft routes, from the schedule + the electrical layout (private page)
   const LO = plan.levels.lower, UP = plan.levels.upper, mid = LO.top, roof = UP.top, slab = LO.floor - .3;
   const segs = {}; SVC.forEach(s => segs[s.k] = new Map());
   const add = (s, a, b) => {
@@ -2621,14 +2644,32 @@ function xrBuild() {
       path("vent", [[HUB.board.x + .3, Vm, HUB.board.z], [HUB.board.x + .3, VU, HUB.board.z]]); Lr("vent", [HUB.board.x + .3, VU, HUB.board.z], HV); }
   }));
   [-1, 1].forEach(sg => { const o = xrOutside("upper", hx + sg * .3, hz); path("vent", [[hx + sg * .3, VU, hz], [hx + sg * .3, VU, o.wall[1]], [o.out[0], VU, o.out[1]]]); });
-  // draw: one instanced mesh of tubes per service per floor
+  const out = { segs: {}, n: {}, units: labels.filter(l => l[0] === "unit").map(l => [l[1], l[2]]), hrv: [hx, VU, hz], tags: [
+    ["Switchboard", HUB.board.x, HUB.board.y + .35, HUB.board.z, "lower", "power"],
+    ["Network rack", HUB.rack.x, HUB.rack.y + .6, HUB.rack.z, "lower", "data"],
+    ["Hot water cylinder", HUB.cyl.x, HUB.cyl.y + 1.3, HUB.cyl.z, "lower", "hot"],
+    ["Water pump", HUB.pump.x, HUB.pump.y + .3, HUB.pump.z, "lower", "cold"],
+    ["To the wastewater plant", exit[0], exit[1] + .4, exit[2], "lower", "waste"],
+    ["HRV unit (roof space)", hx, VU + .4, hz, "upper", "vent"],
+    ...labels.filter(l => l[0] === "stack").map(([, x, z]) => ["Waste stack", x, mid - .4, z, "lower", "waste"])] };
+  SVC.forEach(S => { out.segs[S.k] = [...segs[S.k].values()].map(([a, b]) => [...a, ...b].map(v => +v.toFixed(3))); out.n[S.k] = devs.filter(d => d.s === S.k).length; });
+  return out;
+}
+let xrData = null, svcFile = null;                       // svcFile: the public page's saved routes (services.json)
+function xrBuild() {
+  xrData = fit ? xrCompute() : svcFile;
+  if (xrData) xrDraw(xrData);
+}
+function xrDraw(D) {
+  [xrGroups.upper, xrGroups.lower].forEach(g => { while (g.children.length) { const c = g.children.pop(); if (c.isInstancedMesh) c.dispose(); } });
+  const LO = plan.levels.lower, mid = LO.top;
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), v = new THREE.Vector3();
   xrStats = {};
   SVC.forEach(S => {
-    const list = [...segs[S.k].values()]; let len = 0;
+    const list = (D.segs[S.k] || []).map(s => [s.slice(0, 3), s.slice(3)]); let len = 0;
     const per = { upper: [], lower: [] };
     list.forEach(([a, b]) => { len += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); per[(a[1] + b[1]) / 2 > mid + .35 ? "upper" : "lower"].push([a, b]); });
-    xrStats[S.k] = { len, n: devs.filter(d => d.s === S.k).length };
+    if (list.length) xrStats[S.k] = { len, n: (D.n || {})[S.k] || 0 };
     Object.entries(per).forEach(([lvl, L]) => {
       if (!L.length) return;
       const im = new THREE.InstancedMesh(xrCyl, xrMats[S.k], L.length + L.length);   // tubes, plus a ball at each joint
@@ -2642,18 +2683,10 @@ function xrBuild() {
       im.count = i; im.userData.svc = S.k; im.frustumCulled = false; xrGroups[lvl].add(im);
     });
   });
-  // plant and end points, labelled
-  const box = (lvl, x, y, z, w, h, d) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), xrUnitMat); b.position.set(x, y + h / 2, z); b.userData.svc = "refrig"; xrGroups[lvl].add(b); return b; };
-  labels.filter(l => l[0] === "unit").forEach(([, x, z, lvl]) => { const b = box("lower", x, LO.floor, z, .8, .6, .32); b.userData.svc = "refrig"; });
-  const tag = (txt, x, y, z, lvl, svc) => { const o = label(txt, "xr", new THREE.Vector3(x, y, z), xrGroups[lvl]); o.userData.svc = svc; };
-  tag("Switchboard", HUB.board.x, HUB.board.y + .35, HUB.board.z, "lower", "power");
-  tag("Network rack", HUB.rack.x, HUB.rack.y + .6, HUB.rack.z, "lower", "data");
-  tag("Hot water cylinder", HUB.cyl.x, HUB.cyl.y + 1.3, HUB.cyl.z, "lower", "hot");
-  tag("Water pump", HUB.pump.x, HUB.pump.y + .3, HUB.pump.z, "lower", "cold");
-  tag("To the wastewater plant", exit[0], exit[1] + .4, exit[2], "lower", "waste");
-  box("upper", hx - .45, VU - .2, hz, .9, .4, .6).userData.svc = "vent";
-  tag("HRV unit (roof space)", hx, VU + .4, hz, "upper", "vent");
-  labels.filter(l => l[0] === "stack").forEach(([, x, z]) => tag("Waste stack", x, mid - .4, z, "lower", "waste"));
+  const box = (lvl, x, y, z, w, h, d, svc) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), xrUnitMat); b.position.set(x, y + h / 2, z); b.userData.svc = svc; xrGroups[lvl].add(b); return b; };
+  (D.units || []).forEach(([x, z]) => box("lower", x, LO.floor, z, .8, .6, .32, "refrig"));
+  if (D.hrv) box("upper", D.hrv[0] - .45, D.hrv[1] - .2, D.hrv[2], .9, .4, .6, "vent");
+  (D.tags || []).forEach(([txt, x, y, z, lvl, svc]) => { const o = label(txt, "xr", new THREE.Vector3(x, y, z), xrGroups[lvl]); o.userData.svc = svc; });
   xrBuilt = true; xrSync();
 }
 function xrSync() {
@@ -2699,7 +2732,7 @@ function toggleXray() {
   ghostAll(xrOn); xrEl.style.display = xrOn ? "flex" : "none"; xrSync();
 }
 document.getElementById("bXray").onclick = toggleXray;
-addEventListener("keydown", e => { if (e.code === "KeyR" && fit && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) toggleXray(); });
+addEventListener("keydown", e => { if (e.code === "KeyR" && (fit || svcFile) && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) toggleXray(); });
 
 
 // ---------- interactive: light the fires, run the taps, showers and baths (Walk mode: walk up, press E or tap the button) ----------
@@ -2862,12 +2895,203 @@ function actTick(dt, now) {
   if (best !== actCur) { actCur = best; actShow(); }
   if (AC) { fireGain.gain.setTargetAtTime(Math.min(.5, fireV * .35), AC.currentTime, .15); waterGain.gain.setTargetAtTime(Math.min(.35, waterV * .25), AC.currentTime, .15); }
 }
+
+// ---------- Build mode: the house going up piece by piece (build.json from walkthrough/build_sequence.py), with cut lists ----------
+const bdEl = document.getElementById("bd"), clEl = document.getElementById("cl");
+const bdGroup = new THREE.Group(); bdGroup.visible = false; scene.add(bdGroup);
+let BD = null, bdOn = false, bdP = 0, bdPlay = false, bdTarget = null, bdSpeed = 1, bdMeshes = [], bdParts = [], bdStages = [], bdSteps = [];
+const pine = new THREE.MeshStandardMaterial({ color: 0xdcb57e, roughness: .75 });
+const BMAT = {
+  hardfill: new THREE.MeshStandardMaterial({ color: 0x8f8476, roughness: 1 }), pile: new THREE.MeshStandardMaterial({ color: 0x9c9b96, roughness: .9 }),
+  footing: new THREE.MeshStandardMaterial({ color: 0xb9b6ae, roughness: .9 }), block: new THREE.MeshStandardMaterial({ color: 0xa9aaa5, roughness: .95 }),
+  dpm: new THREE.MeshStandardMaterial({ color: 0x6aa6d8, roughness: .4, transparent: true, opacity: .5, depthWrite: false }),
+  mesh: null, slab: new THREE.MeshStandardMaterial({ color: 0xcbc8c1, roughness: .7 }),
+  plate: pine, stud: pine, nog: pine, joist: pine, lintel: new THREE.MeshStandardMaterial({ color: 0xc69b5f, roughness: .75 }),
+  floorsheet: new THREE.MeshStandardMaterial({ color: 0xc9a56a, roughness: .85 }), batten: new THREE.MeshStandardMaterial({ color: 0xb4bac0, roughness: .5, metalness: .4 }),
+  glass: null, door: new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: .6 }), batt: new THREE.MeshStandardMaterial({ color: 0xf2a9b8, roughness: 1 }),
+  gib: new THREE.MeshStandardMaterial({ color: 0xedebe5, roughness: .9 }), gibc: new THREE.MeshStandardMaterial({ color: 0xf5f3ee, roughness: .9 }),
+};
+BMAT.glass = M.glass;
+BMAT.mesh = (() => { const cv = document.createElement("canvas"); cv.width = cv.height = 64; const c = cv.getContext("2d");
+  c.strokeStyle = "#333"; c.lineWidth = 3; c.strokeRect(0, 0, 64, 64); const tx = new THREE.CanvasTexture(cv); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(60, 60);
+  return new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false }); })();
+const ANIM = { hardfill: "pour", footing: "pour", slab: "pour", dpm: "pour", mesh: "pour", pile: "drill", gib: "fit", gibc: "fit", batt: "fit", glass: "fit", door: "fit" };
+const bdBox = new THREE.BoxGeometry(1, 1, 1);
+function bdLoad() {
+  if (BD) return Promise.resolve(BD);
+  return fetch("build.json").then(r => r.json()).then(d => { BD = d; bdAssemble(); return d; });
+}
+function bdAssemble() {             // merge build.json with the services routes (X-ray data) at the two services stages
+  if (!xrData) { try { xrData = fit ? xrCompute() : svcFile; } catch (e) { xrData = svcFile; } }
+  const LOf = plan.levels.lower.floor, order = ["cold", "hot", "waste", "vent", "refrig", "power", "light", "data", "alarm", "cctv"];
+  const svcParts = which => {
+    const out = [], st = [];
+    order.forEach(k => {
+      const S = SVC.find(s => s.k === k), segs = (xrData && xrData.segs[k]) || [];
+      const pick = segs.filter(s => which === "underslab" ? (k === "waste" && Math.max(s[1], s[4]) < LOf - .02) : !(k === "waste" && Math.max(s[1], s[4]) < LOf - .02));
+      if (!pick.length) return;
+      st.push({ off: out.length, label: (which === "underslab" ? "Drainage: " : "Rough-in: ") + S.name });
+      pick.forEach(s => { const r = S.r; out.push({ k: "svc_" + k, a: s.slice(0, 3), b: s.slice(3), r }); });
+    });
+    return { parts: out, steps: st };
+  };
+  bdParts = []; bdStages = []; bdSteps = [];
+  BD.stages.forEach(S => {
+    const start = bdParts.length;
+    if (S.svc) {
+      const sp = svcParts(S.svc);
+      sp.steps.forEach(s => bdSteps.push({ at: start + s.off, label: s.label }));
+      sp.parts.forEach(p => bdParts.push(p));
+    } else {
+      BD.steps.filter(s => s.at >= S.start && s.at < S.end).forEach(s => bdSteps.push({ at: start + s.at - S.start, label: s.label }));
+      for (let i = S.start; i < S.end; i++) { const p = BD.parts[i]; bdParts.push({ k: BD.kinds[p[0]], c: [p[1], p[2], p[3]], s: [p[4], p[5], p[6]] }); }
+    }
+    bdStages.push({ ...S, start, end: bdParts.length });
+  });
+  // one instanced mesh per kind, instances in build order
+  bdGroup.clear(); bdMeshes = [];
+  const byKind = {};
+  bdParts.forEach((p, i) => (byKind[p.k] ||= []).push(i));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  Object.entries(byKind).forEach(([k, idx]) => {
+    const mat = k.startsWith("svc_") ? xrMats[k.slice(4)] : BMAT[k];
+    const im = new THREE.InstancedMesh(bdBox, mat, idx.length); im.frustumCulled = false; im.castShadow = !k.startsWith("svc_") && k !== "dpm" && k !== "mesh"; im.receiveShadow = true;
+    idx.forEach((pi, j) => { const p = bdParts[pi]; bdFinal(p); m4.compose(v.fromArray(p.c), q, sc.fromArray(p.s)); im.setMatrixAt(j, m4); });
+    im.count = 0; bdGroup.add(im);
+    bdMeshes.push({ k, im, idx, anim: ANIM[k] || (k.startsWith("svc_") ? "grow" : "drop"), dirty: new Set() });
+  });
+}
+function bdFinal(p) {               // services segments: box from a to b, r thick
+  if (!p.a) return;
+  const r = p.r; p.c = [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2, (p.a[2] + p.b[2]) / 2];
+  p.s = [Math.abs(p.a[0] - p.b[0]) + 2 * r, Math.abs(p.a[1] - p.b[1]) + 2 * r, Math.abs(p.a[2] - p.b[2]) + 2 * r];
+}
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+function bdSetMatrix(M, j, p, t) {   // t: 0 = just starting, 1 = in place
+  const e = 1 - Math.pow(1 - t, 3);
+  let c = p.c.slice(), s = p.s.slice();
+  if (t < 1) {
+    if (M.anim === "drop") c[1] += (1 - e) * .7;
+    else if (M.anim === "drill") { s[1] = Math.max(.01, p.s[1] * e); c[1] = p.c[1] + p.s[1] / 2 - s[1] / 2; }
+    else if (M.anim === "pour") { s[1] = Math.max(.002, p.s[1] * e); c[1] = p.c[1] - p.s[1] / 2 + s[1] / 2; }
+    else if (M.anim === "fit") { c[1] += (1 - e) * .25; s = s.map(x => x * (.6 + .4 * e)); }
+    else if (M.anim === "grow") { const a = p.a; for (let i = 0; i < 3; i++) { const lo = Math.min(a[i], p.b[i]), hi = Math.max(a[i], p.b[i]);
+        if (hi - lo > .001) { const from = a[i], to = a[i] + (p.b[i] - a[i]) * e; c[i] = (from + to) / 2; s[i] = Math.abs(to - from) + 2 * p.r; } } }
+  }
+  _m4.compose(_v.fromArray(c), _q, _s.fromArray(s)); M.im.setMatrixAt(j, _m4);
+}
+function bdStageAt(P) { let i = bdStages.findIndex(s => P < s.end); return i < 0 ? bdStages.length - 1 : i; }
+function bdRate() { const S = bdStages[bdStageAt(bdP)]; return Math.max(1, (S.end - S.start) / S.secs) * bdSpeed; }
+function bdRender() {
+  const W = Math.max(1.5, bdRate() * .45), P = bdP;
+  bdMeshes.forEach(M => {
+    const idx = M.idx; let lo = 0, hi = idx.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (idx[m] < P) lo = m + 1; else hi = m; }
+    const n = lo, now = new Set();
+    for (let j = n - 1; j >= 0 && idx[j] > P - W; j--) { bdSetMatrix(M, j, bdParts[idx[j]], Math.min(1, (P - idx[j]) / W)); now.add(j); }
+    M.dirty.forEach(j => { if (!now.has(j) && j < n) bdSetMatrix(M, j, bdParts[idx[j]], 1); });
+    M.dirty = now; M.im.count = n; M.im.instanceMatrix.needsUpdate = true;
+  });
+}
+function bdTick(dt) {
+  if (!bdOn || !BD) return;
+  if (bdPlay) {
+    bdP = Math.min(bdParts.length, bdP + bdRate() * dt);
+    if (bdTarget != null && bdP >= bdTarget) { bdP = bdTarget; bdTarget = null; bdPlay = false; bdUI(); }
+    if (bdP >= bdParts.length) { bdPlay = false; bdUI(); }
+    bdUIlite();
+  }
+  bdRender();
+}
+function bdSeek(P, play = false) { bdP = Math.max(0, Math.min(bdParts.length, P)); bdMeshes.forEach(M => { M.dirty.forEach(j => bdSetMatrix(M, j, bdParts[M.idx[j]], 1)); M.dirty.clear(); });
+  bdPlay = play; bdTarget = null; bdUI(); }
+function bdStepIdx() { let i = -1; bdSteps.forEach((s, k) => { if (s.at <= bdP + 1e-6) i = k; }); return i; }
+function bdUIlite() {
+  const si = bdStageAt(bdP), S = bdStages[si], st = bdSteps[bdStepIdx()];
+  const r = bdEl.querySelector("#bdR"); if (r) r.value = bdP;
+  const h = bdEl.querySelector(".hd"); if (h && h.dataset.si != si) { bdUI(); return; }
+  const s = bdEl.querySelector(".st"); if (s) s.textContent = st ? st.label : "";
+}
+function bdUI() {
+  if (!BD) return;
+  const si = bdStageAt(bdP), S = bdStages[si], st = bdSteps[bdStepIdx()];
+  bdEl.innerHTML = `<div class="hd" data-si="${si}"><span class="k">Stage ${si + 1} of ${bdStages.length}</span><br><b>${esc(S.name)}</b></div>
+    <div class="how">${esc(S.how)}</div><div class="st">${st ? esc(st.label) : ""}</div>
+    <div class="ctl"><button id="bdPS" title="Previous stage">⏮</button><button id="bdPs" title="Previous step">◀</button>
+      <button id="bdPl" class="${bdPlay ? "on" : ""}" title="Play / pause (space)">${bdPlay ? "❚❚" : "▶"}</button>
+      <button id="bdNs" title="Next step">▶|</button><button id="bdNS" title="Next stage">⏭</button>
+      <select id="bdSp">${[.5, 1, 2, 4, 8].map(x => `<option value="${x}" ${x == bdSpeed ? "selected" : ""}>${x}×</option>`).join("")}</select>
+      <span style="flex:1"></span><button id="bdCL">Cut list</button><button id="bdX" title="Back to the finished house">✕</button></div>
+    <input id="bdR" type="range" min="0" max="${bdParts.length}" step="1" value="${bdP}">
+    <div class="stages">${bdStages.map((s, i) => `<div data-i="${i}" class="${i === si ? "cur" : i < si ? "done" : ""}">${i < si ? "✓" : i === si ? "▸" : "·"} ${esc(s.name)}</div>`).join("")}</div>
+    <div class="foot">Indicative, from the concept plans: foundations, retaining, bracing, lintels and the floor structure come from the engineer's and designer's drawings. Roof not modelled yet.</div>`;
+  const $ = id => bdEl.querySelector(id);
+  $("#bdPl").onclick = () => { if (bdP >= bdParts.length) bdSeek(0); bdPlay = !bdPlay; bdTarget = null; bdUI(); };
+  $("#bdNs").onclick = () => { const n = bdSteps.find(s => s.at > bdP + 1e-6); bdTarget = n ? n.at : bdParts.length; bdPlay = true; bdUI(); };
+  $("#bdPs").onclick = () => { const i = bdStepIdx(); const p = bdSteps[Math.max(0, (bdSteps[i] && bdSteps[i].at >= bdP - 1e-6) ? i - 1 : i)]; bdSeek(p ? p.at : 0); };
+  $("#bdNS").onclick = () => bdSeek(bdStages[Math.min(bdStages.length - 1, si + 1)].start, true);
+  $("#bdPS").onclick = () => bdSeek(bdStages[bdP - S.start < 1 ? Math.max(0, si - 1) : si].start);
+  $("#bdSp").onchange = e => { bdSpeed = +e.target.value; };
+  $("#bdR").oninput = e => bdSeek(+e.target.value);
+  $("#bdCL").onclick = () => cutList("sum");
+  $("#bdX").onclick = () => toggleBuild();
+  bdEl.querySelectorAll(".stages div").forEach(d => d.onclick = () => bdSeek(bdStages[+d.dataset.i].start, true));
+}
+function toggleBuild() {
+  bdOn = !bdOn; document.getElementById("bBuild").classList.toggle("on", bdOn);
+  if (bdOn) {
+    if (xrOn) toggleXray();
+    bdLoad().then(() => { bdGroup.visible = true; groups.upper.visible = groups.lower.visible = false; M.ground.transparent = true; M.ground.opacity = .45; M.ground.needsUpdate = true;
+      bdEl.style.display = "flex"; if (bdP >= bdParts.length || bdP === 0) bdSeek(0, true); else bdUI(); })
+      .catch(() => { bdOn = false; alert("The build sequence (build.json) isn't available here."); });
+  } else {
+    bdGroup.visible = false; bdEl.style.display = "none"; clEl.style.display = "none"; bdPlay = false;
+    M.ground.transparent = false; M.ground.opacity = 1; M.ground.needsUpdate = true; showLevel(document.getElementById("sLevel").value);
+    if (stairG) stairG.visible = true; elDims.visible = elOn;
+  }
+}
+document.getElementById("bBuild").onclick = toggleBuild;
+addEventListener("keydown", e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
+  if (e.code === "KeyB" && !e.ctrlKey && !e.metaKey) toggleBuild();
+  if (e.code === "Space" && bdOn && mode !== "walk") { e.preventDefault(); bdPlay = !bdPlay; bdTarget = null; bdUI(); }
+});
+// cut lists: GIB walls and ceilings (optimised per stock size, offcuts reused), framing, materials - with CSV downloads
+function csvOf(rows, cols) { return [cols.map(c => c[0]).join(","), ...rows.map(r => cols.map(c => { const v = typeof c[1] === "function" ? c[1](r) : r[c[1]]; return /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v; }).join(","))].join("\n"); }
+function dl(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+function cutList(tab) {
+  const C = BD.cut, yes = b => b ? "offcut" : "new sheet";
+  const T = {
+    walls: { name: "GIB walls", rows: C.gib_walls, cols: [["Level", "level"], ["Room", "room"], ["Wall (m)", "wall_m"], ["Row", "row"], ["Cut to (m)", "piece_m"], ["From sheet", "sheet"], ["Source", r => yes(r.from_offcut)]] },
+    ceil: { name: "GIB ceilings", rows: C.gib_ceilings, cols: [["Level", "level"], ["Room", "room"], ["Cut to (m)", "piece_m"], ["Width (m)", "width_m"], ["From sheet", "sheet"], ["Source", r => yes(r.from_offcut)]] },
+    frames: { name: "Wall frames", rows: C.frames, cols: [["Level", "level"], ["Wall", "wall"], ["Between", "rooms"], ["Length (m)", "length_m"], ["Studs", "studs"], ["Cripples", "cripples"], ["Nogs", "nogs"], ["Openings", "openings"], ["Plates (m)", "plates"]] },
+  };
+  const table = (rows, cols) => `<table><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>${rows.map(r => `<tr>${cols.map(c => `<td>${esc(String(typeof c[1] === "function" ? c[1](r) : r[c[1]]))}</td>`).join("")}</tr>`).join("")}</table>`;
+  const sheets = s => Object.entries(s.sheets).map(([k, n]) => `<tr><td>${k}</td><td>${n}</td></tr>`).join("");
+  let body;
+  if (tab === "sum") body = `<p>Worked out from the concept plans by the build sequence: GIB runs horizontally (1350 wide, two rows to 2.7 m) with staggered joints; sheets stop at doors and big windows, and every piece is cut from the best-fitting offcut first, then the shortest sheet that will do. Order about 10% over for damage and mistakes. Confirm with your GIB supplier's takeoff before ordering.</p>
+    <h3>GIB - walls</h3><table><tr><th>Sheet</th><th>Number</th></tr>${sheets(C.gib_walls_summary)}</table><p>${C.gib_walls_summary.bought_m2} m² bought for ${C.gib_walls_summary.net_m2} m² of wall: ${C.gib_walls_summary.waste_pct}% offcut and cut-out waste.</p>
+    <h3>GIB - ceilings</h3><table><tr><th>Sheet</th><th>Number</th></tr>${sheets(C.gib_ceilings_summary)}</table><p>${C.gib_ceilings_summary.bought_m2} m² bought for ${C.gib_ceilings_summary.net_m2} m² of ceiling: ${C.gib_ceilings_summary.waste_pct}% waste (mostly the narrow rips along the room edges).</p>
+    <h3>Framing timber (90 x 45 SG8)</h3><table><tr><th>Use</th><th>Lineal metres</th></tr>${Object.entries(C.timber_lm).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</table>
+    <h3>Other materials</h3><table>${Object.entries(C.materials).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
+  else body = `<p>${T[tab].rows.length} lines.</p>` + table(T[tab].rows, T[tab].cols);
+  clEl.innerHTML = `<div class="top"><b style="margin-right:6px">Cut lists</b>${[["sum", "Summary"], ["walls", "GIB walls"], ["ceil", "GIB ceilings"], ["frames", "Wall frames"]].map(([k, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${n}</button>`).join("")}
+    <span style="flex:1"></span>${tab !== "sum" ? `<button id="clCsv">Download CSV</button>` : ""}<button id="clX">Close</button></div><div class="body">${body}</div>`;
+  clEl.style.display = "flex";
+  clEl.querySelectorAll("[data-t]").forEach(b => b.onclick = () => cutList(b.dataset.t));
+  clEl.querySelector("#clX").onclick = () => clEl.style.display = "none";
+  const c = clEl.querySelector("#clCsv"); if (c) c.onclick = () => dl(`cut list - ${T[tab].name}.csv`, csvOf(T[tab].rows, T[tab].cols));
+}
+
 // ---------- loop ----------
 const clock = new THREE.Clock();
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (mode === "walk") { move(dt); refreshDims(); } else { orbitMove(dt); orbit.update(); }
   actTick(dt, clock.elapsedTime);
+  bdTick(dt);
+  if (bdOn) { groups.upper.visible = groups.lower.visible = false; elDims.visible = false;
+    if (stairG) { const j = bdStages.find(s => s.id === "joinery"); stairG.visible = !!j && bdP >= j.start; } }   // the stair goes in with the joinery
   ceilingParts.forEach(c => c.visible = mode === "walk");   // ceilings only inside; the overview looks down into the rooms
   const c = document.getElementById("compass");
   const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
@@ -2885,7 +3109,9 @@ fetch("plan.json").then(r => r.json()).then(j => {
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside" + (isTouch ? "" : " · WASD to move around") + "</span>";
   setTimeout(() => hint.style.display = "none", 3500);
   fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
-  window.__wt = { THREE, camera, tapeClick, fitTap, elTap: n => elTap(n), getPts: () => pts, toggleEl: () => toggleEl(), setType: t => { ptype = t; placing = true; renderEl(); }, exportPdf: () => exportPdf(), distances: p => distances(p), toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); }, toggleXray, xrStats: () => xrStats, hots: () => hots, actToggle, actCur: () => actCur };   // used by automated tests
+  fetch("services.json").then(r => r.ok ? r.json() : null).then(s => { if (s && !fit) { svcFile = s; document.getElementById("bXray").style.display = "inline-block"; } }).catch(() => {});   // public page: saved routes
+  window.__wt = { THREE, camera, tapeClick, fitTap, elTap: n => elTap(n), getPts: () => pts, toggleEl: () => toggleEl(), setType: t => { ptype = t; placing = true; renderEl(); }, exportPdf: () => exportPdf(), distances: p => distances(p), toggleFit, selectItem, getFit: () => fit, fitMeshes: () => fitMeshes, getPlan: () => plan, look: (y, p) => { yaw = y; pitch = p; applyLook(); }, toggleXray, xrStats: () => xrStats, toggleBuild, bdSeek: p => bdSeek(p), bd: () => ({ n: bdParts.length, P: bdP, stages: bdStages }), cutList,
+  xrExport: () => { const d = xrCompute(); delete d.segs.cctv; delete d.n; d.tags = d.tags.filter(t => t[5] !== "cctv"); return d; }, hots: () => hots, actToggle, actCur: () => actCur };   // used by automated tests
   loop();
 }).catch(err => { hint.textContent = "Couldn't load plan.json - " + err; });
 </script>
