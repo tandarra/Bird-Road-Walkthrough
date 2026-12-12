@@ -363,7 +363,19 @@ const FURN = {
     const over = .35, body = d - over - .12;
     fbox(g, w - .1, .1, body - .1, 0, 0, -d / 2 + body / 2, FM.dark);
     fbox(g, w - .04, .76, body, 0, .1, -d / 2 + body / 2, FM.carcass);
-    [-1, 1].forEach(s => doorsFront(g, w - .04, .76, .1, s > 0 ? -d / 2 + body + .009 : -d / 2 - .009, Math.round(w / .6), FM.white, null));
+    doorsFront(g, w - .04, .76, .1, -d / 2 + body + .009, Math.round(w / .6), FM.white, null);
+    if (fu.dw) {                                         // integrated dishwashers at each end of the working side (DEC-064)
+      const W = w - .04, mid = W - .6 * fu.dw, zf = -d / 2 - .009;
+      doorsFront(g, mid, .76, .1, zf, Math.max(1, Math.round(mid / .6)), FM.white, null);
+      [-1, 1].slice(0, fu.dw).forEach(s => {
+        const x = s * (W / 2 - .3);
+        fbox(g, .594, .7, .018, x, .103, zf, FM.white);                                 // full-height panel, no split
+        fbox(g, .594, .03, .02, x, .79, zf + .002, FM.dark);                           // handleless finger rail
+        fbox(g, .5, .006, .004, x, .76, zf - .008, FM.steel);                          // control edge
+        fbox(g, .07, .003, .04, x, .002, zf - .07, new THREE.MeshBasicMaterial({ color: 0x3fa9ff }));   // floor status light
+        hot(g, "dishwasher", x, .5, zf - .02, {});
+      });
+    } else doorsFront(g, w - .04, .76, .1, -d / 2 - .009, Math.round(w / .6), FM.white, null);
     fbox(g, w, .04, d - .12, 0, .86, -.06, FM.stone);
     if (fu.sink) sinkInset(g, fu.sink[0], fu.sink[1], Math.min(fu.sink[2], .85), Math.min(fu.sink[3], .5), .9);
     const n = Math.max(1, Math.floor(w / .62));
@@ -2702,6 +2714,13 @@ const waterLineMat = new THREE.LineBasicMaterial({ color: 0xd6ecff, transparent:
 const splashMat = new THREE.MeshBasicMaterial({ color: 0xe8f5ff, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
 function makeFx(a) {
   const H = a.userData.hot, fx = new THREE.Group(); fx.userData.fx = true; a.add(fx);
+  if (H.kind === "dishwasher") {               // a time projected on the floor in front, counting down
+    const cv = document.createElement("canvas"); cv.width = 256; cv.height = 64; const tex = new THREE.CanvasTexture(cv);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(.26, .065), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.PI; m.position.set(0, -.496, -.16); fx.add(m);
+    fx.userData.dw = { cv, tex, t0: performance.now(), last: "" };
+    return fx;
+  }
   if (H.kind === "fire") {
     const n = Math.max(5, Math.round(H.w / .09)), mat = flameMat(), core = flameMat(); core.color.set(0xfff0c0);
     fx.userData.flames = [];
@@ -2739,7 +2758,8 @@ function collectHots(now) {
   scene.traverse(o => { if (o.userData.hot) hots.push(o); });
 }
 const ACT_TXT = { fire: ["Light the fire", "Put the fire out"], tap: ["Turn the tap on", "Turn the tap off"],
-  shower: ["Turn the shower on", "Turn the shower off"], bath: ["Run the bath", "Turn the bath off"] };
+  shower: ["Turn the shower on", "Turn the shower off"], bath: ["Run the bath", "Turn the bath off"],
+  dishwasher: ["Start the dishwasher", "Stop the dishwasher"] };
 function actToggle(a) {
   if (!a) return;
   const H = a.userData.hot; H.on = !H.on;
@@ -2789,7 +2809,7 @@ function actTick(dt, now) {
     if (!shown) { if (H.on) { H.on = false; if (a.userData.fx) a.userData.fx.visible = false; } continue; }
     a.getWorldPosition(_wp);
     const dx = _wp.x - camera.position.x, dz = _wp.z - camera.position.z, dy = _wp.y - camera.position.y, d = Math.hypot(dx, dz);
-    if (H.on) { const v = Math.max(0, 1 - Math.hypot(d, dy) / 7); if (H.kind === "fire") fireV += v; else waterV += v * (H.kind === "tap" ? .6 : 1); }
+    if (H.on) { const v = Math.max(0, 1 - Math.hypot(d, dy) / 7); if (H.kind === "fire") fireV += v; else waterV += v * (H.kind === "tap" ? .6 : H.kind === "dishwasher" ? .25 : 1); }
     if (mode !== "walk") continue;
     const reach = H.kind === "fire" || H.kind === "shower" ? 2.6 : 1.9;
     if (d > reach || dy < -1.9 || dy > 1.4) continue;
@@ -2807,6 +2827,10 @@ function actTick(dt, now) {
       fx.userData.light.intensity = (night ? 5 : 2.2) * (.8 + .2 * Math.sin(now * 13) * Math.sin(now * 7.3 + 1));
     }
     if (fx.userData.stream) fx.userData.stream.tex.offset.y += dt * 4;
+    if (fx.userData.dw) {
+      const D = fx.userData.dw, left = Math.max(0, 88 * 60 - (performance.now() - D.t0) / 1000 * 30), txt = `${Math.floor(left / 3600)}:${String(Math.floor(left / 60) % 60).padStart(2, "0")}`;
+      if (txt !== D.last) { D.last = txt; const c = D.cv.getContext("2d"); c.clearRect(0, 0, 256, 64); c.fillStyle = "#5cc0ff"; c.font = "bold 44px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(txt, 128, 34); D.tex.needsUpdate = true; }
+    }
     if (fx.userData.rain) {
       const { ls, seeds, fall } = fx.userData.rain, P = ls.geometry.attributes.position.array;
       seeds.forEach(([x, z, ph, sp], i) => { const y = -(((ph + now * sp * 1.6) % 1) * fall), sp2 = 1 + (-y / fall) * .35;
