@@ -2598,6 +2598,7 @@ function xrCompute() {                                 // the draft routes, from
   const ROOF = { power: .10, light: .15, data: .20, alarm: .25, cctv: .30, vent: .45 };
   const vy = (s, lvl) => (lvl === "upper" && ROOF[s] != null) ? roof + ROOF[s] : mid + MID[s];
   const mech = LO.rooms.find(r => /mechanical/i.test(r.name)), mc = mech ? mech.centre : [5, 1];
+  const RZ = plan.riser, RS = RZ ? [(RZ.x0 + RZ.x1) / 2, (RZ.z0 + RZ.z1) / 2] : null;   // the service riser shaft
   const fb = { x: mc[0], z: mc[1], level: "lower", y: LO.floor + 1.2 };
   const HUB = { board: xrHub("I-0287", fb), rack: xrHub("I-0288", fb), cyl: xrHub("I-0289", fb), pump: xrHub("I-0290", fb) };
   const hubOf = { power: HUB.board, light: HUB.board, alarm: HUB.board, data: HUB.rack, cctv: HUB.rack, cold: HUB.pump, hot: HUB.cyl };
@@ -2628,7 +2629,9 @@ function xrCompute() {                                 // the draft routes, from
       return;
     }
     const H = hubOf[s], Vm = vy(s, "lower");
-    if (lvl === "upper" && ROOF[s] != null) { Lr(s, J, [H.x, V, H.z]); path(s, [[H.x, V, H.z], [H.x, Vm, H.z]]); }   // the service riser
+    if (lvl === "upper" && ROOF[s] != null) {          // down the service riser beside the pantry (DEC-068), then to the plant
+      Lr(s, J, [RS[0], V, RS[1]]); path(s, [[RS[0], V, RS[1]], [RS[0], Vm, RS[1]]]); Lr(s, [RS[0], Vm, RS[1]], [H.x, Vm, H.z]);
+    } else if (lvl === "upper") { Lr(s, J, [RS[0], V, RS[1]]); Lr(s, [RS[0], V, RS[1]], [H.x, Vm, H.z]); }   // pipes in the floor, via the riser
     else Lr(s, J, [H.x, Vm, H.z]);
     path(s, [[H.x, Vm, H.z], [H.x, H.y, H.z]]);
   });
@@ -2640,11 +2643,12 @@ function xrCompute() {                                 // the draft routes, from
     if (!ventRooms.test(r.name) || r.area < 2) return;
     const [cx, cz] = r.centre;
     if (lvl === "upper") { path("vent", [[cx, ceilingAt("upper", cx, cz), cz], [cx, VU, cz]]); Lr("vent", [cx, VU, cz], HV); }
-    else { const Vm = mid + MID.vent; path("vent", [[cx, mid, cz], [cx, Vm, cz]]); Lr("vent", [cx, Vm, cz], [HUB.board.x + .3, Vm, HUB.board.z]);
-      path("vent", [[HUB.board.x + .3, Vm, HUB.board.z], [HUB.board.x + .3, VU, HUB.board.z]]); Lr("vent", [HUB.board.x + .3, VU, HUB.board.z], HV); }
+    else { const Vm = mid + MID.vent, rx = RS ? RS[0] : HUB.board.x + .3, rz = RS ? RS[1] : HUB.board.z;   // up the service riser
+      path("vent", [[cx, mid, cz], [cx, Vm, cz]]); Lr("vent", [cx, Vm, cz], [rx, Vm, rz]);
+      path("vent", [[rx, Vm, rz], [rx, VU, rz]]); Lr("vent", [rx, VU, rz], HV); }
   }));
   [-1, 1].forEach(sg => { const o = xrOutside("upper", hx + sg * .3, hz); path("vent", [[hx + sg * .3, VU, hz], [hx + sg * .3, VU, o.wall[1]], [o.out[0], VU, o.out[1]]]); });
-  const out = { segs: {}, n: {}, units: labels.filter(l => l[0] === "unit").map(l => [l[1], l[2]]), hrv: [hx, VU, hz], tags: [
+  const out = { riser: RZ ? [RZ.x0, RZ.z0, RZ.x1, RZ.z1] : null, segs: {}, n: {}, units: labels.filter(l => l[0] === "unit").map(l => [l[1], l[2]]), hrv: [hx, VU, hz], tags: [
     ["Switchboard", HUB.board.x, HUB.board.y + .35, HUB.board.z, "lower", "power"],
     ["Network rack", HUB.rack.x, HUB.rack.y + .6, HUB.rack.z, "lower", "data"],
     ["Hot water cylinder", HUB.cyl.x, HUB.cyl.y + 1.3, HUB.cyl.z, "lower", "hot"],
@@ -2686,6 +2690,13 @@ function xrDraw(D) {
   const box = (lvl, x, y, z, w, h, d, svc) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), xrUnitMat); b.position.set(x, y + h / 2, z); b.userData.svc = svc; xrGroups[lvl].add(b); return b; };
   (D.units || []).forEach(([x, z]) => box("lower", x, LO.floor, z, .8, .6, .32, "refrig"));
   if (D.hrv) box("upper", D.hrv[0] - .45, D.hrv[1] - .2, D.hrv[2], .9, .4, .6, "vent");
+  if (D.riser) {                                         // the service riser shaft (DEC-068), floor void to roof space
+    const [a, b, c, d] = D.riser, y0 = mid - .02, y1 = plan.levels.upper.top + .5;
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(c - a, y1 - y0, d - b), new THREE.MeshBasicMaterial({ color: 0x9fd3ff, transparent: true, opacity: .18, depthWrite: false }));
+    sh.position.set((a + c) / 2, (y0 + y1) / 2, (b + d) / 2); sh.userData.svc = "riser"; xrGroups.upper.add(sh);
+    const ed = new THREE.LineSegments(new THREE.EdgesGeometry(sh.geometry), new THREE.LineBasicMaterial({ color: 0x9fd3ff })); ed.position.copy(sh.position); ed.userData.svc = "riser"; xrGroups.upper.add(ed);
+    const o = label("Service riser", "xr", new THREE.Vector3((a + c) / 2, y1 + .2, (b + d) / 2), xrGroups.upper); o.userData.svc = "riser";
+  }
   (D.tags || []).forEach(([txt, x, y, z, lvl, svc]) => { const o = label(txt, "xr", new THREE.Vector3(x, y, z), xrGroups[lvl]); o.userData.svc = svc; });
   xrBuilt = true; xrSync();
 }
@@ -2719,7 +2730,7 @@ function renderXr() {
   xrEl.innerHTML = `<div class="top"><b>X-ray</b> <span class="sub" style="color:var(--muted)">services, draft routes</span>
     <span style="flex:1"></span><button id="xAll">All</button><button id="xNone">None</button><button id="xRe" title="Redraw after moving fittings or editing the electrical layout">Redraw</button></div>
     <div class="rows">${SVC.map(s => `<div class="row ${xrShow[s.k] ? "" : "off"}" data-k="${s.k}"><i style="background:#${s.col.toString(16).padStart(6, "0")}"></i><span>${esc(s.name)}</span><b>${xrStats[s.k] ? `~${f(xrStats[s.k].len)} m` : ""}</b></div>`).join("")}</div>
-    <div class="note">Schematic first pass to plan from: cables rise into the ceiling space (upstairs: roof space; downstairs: the floor between levels) and run back to the switchboard / rack through a service riser; water runs in the floor between levels; waste falls below the slab to one drain. Lengths are rough, for ordering and budget only. Plant sits in the mechanical room.</div>`;
+    <div class="note">Schematic first pass to plan from: cables rise into the ceiling space (upstairs: roof space; downstairs: the floor between levels) and drop down the service riser beside the pantry to the switchboard / rack in the mechanical room; water runs in the floor between levels; waste falls below the slab to one drain. Lengths are rough, for ordering and budget only. Plant sits in the mechanical room.</div>`;
   xrEl.querySelectorAll(".row").forEach(el => el.onclick = () => { xrShow[el.dataset.k] = !xrShow[el.dataset.k]; xrSave(); renderXr(); xrSync(); });
   xrEl.querySelector("#xAll").onclick = () => { SVC.forEach(s => xrShow[s.k] = true); xrSave(); renderXr(); xrSync(); };
   xrEl.querySelector("#xNone").onclick = () => { SVC.forEach(s => xrShow[s.k] = false); xrSave(); renderXr(); xrSync(); };
