@@ -158,6 +158,7 @@
   <button id="bDims">Dimensions</button>
   <button id="bTape">Tape measure</button>
   <button id="bFurn" class="on">Furniture</button>
+  <button id="bRoof" class="on" title="Show / hide the roof (key O)">Roof</button>
   <button id="bFit" style="display:none">Fittings</button>
   <button id="bXray" style="display:none" title="See through the walls to the services (key R)">X-ray</button>
   <button id="bBuild" title="Watch it being built, step by step, with the cut lists (key B)">Build</button>
@@ -241,6 +242,13 @@ const FM = {
   chrome: new THREE.MeshStandardMaterial({ color: 0xe3e6e9, roughness: .2, metalness: .45 }),
   steel: new THREE.MeshStandardMaterial({ color: 0xc8ccd0, roughness: .3, metalness: .35 }),
   black: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: .25, metalness: .2 }),
+  leather: new THREE.MeshStandardMaterial({ color: 0x4a3a30, roughness: .55, metalness: .05 }),
+  carpet: new THREE.MeshStandardMaterial({ color: 0x2c2e33, roughness: 1 }),
+  ledStrip: new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffd9a0, emissiveIntensity: 1.2 }),
+  speaker: new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: .7 }),
+  speakerGloss: new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: .15, metalness: .3 }),
+  projector: new THREE.MeshStandardMaterial({ color: 0xe9e9e6, roughness: .35 }),
+  screen: new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: .45, metalness: .1 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: .6 }),
   fabric: new THREE.MeshStandardMaterial({ color: 0x8e949c, roughness: .95 }),
   fabric2: new THREE.MeshStandardMaterial({ color: 0xb9b2a4, roughness: .95 }),
@@ -363,6 +371,55 @@ const FURN = {
     fbox(g, w * .55, .03, .45, 0, .55, d / 2 - .3, FM.fabric2, .01);               // throw at the foot
   },
   sofa(g, w, d) { sofaModel(g, w, d, true); },
+  recliner(g, w, d, fu) {                               // King Living King Cloud Premiere modular recliners (DEC-069): 900 seats, wide arms
+    const n = fu.seats || 3, armW = (w - .9 * n) / 2, L = FM.leather;
+    fbox(g, w - .06, .1, d - .12, 0, 0, -.02, FM.black);                             // recessed plinth
+    [-1, 1].forEach(s => {                                                            // wide arms with a SmartPocket top
+      fbox(g, armW, .56, d - .04, s * (w / 2 - armW / 2), .08, 0, L, .05);
+      fbox(g, armW - .06, .012, .26, s * (w / 2 - armW / 2), .645, d / 2 - .2, FM.walnut, .004);
+    });
+    for (let i = 0; i < n; i++) {
+      const cx = -w / 2 + armW + .9 * (i + .5);
+      fbox(g, .88, .3, d - .3, cx, .1, .1, L, .04);                                    // seat base
+      fbox(g, .86, .1, d - .36, cx, .4, .12, L, .05);                                  // cushion
+      fbox(g, .86, .62, .24, cx, .3, -d / 2 + .14, L, .06).rotation.x = -.1;          // back
+      fbox(g, .8, .2, .2, cx, .9, -d / 2 + .2, L, .08).rotation.x = -.2;               // headrest
+      fbox(g, .7, .24, .05, cx, .12, d / 2 - .13, L, .02);                             // folded footrest
+    }
+    if (fu.speakers) [-1, 1].forEach(s => {                                          // Sonos Era 300 rears on King speaker brackets
+      const x = s * (w / 2 + .08);
+      fcyl(g, .012, .012, .55, x, .55, -d / 2 + .3, FM.black, 8);
+      fbox(g, .26, .185, .16, x, 1.1, -d / 2 + .3, FM.speaker, .06);
+    });
+    if (fu.lamps) [-1, 1].forEach(s => {                                             // Lume LED task lights in the arm pockets
+      const x = s * (w / 2 - armW / 2);
+      fcyl(g, .008, .008, .4, x, .65, d / 2 - .25, FM.black, 6); fcyl(g, .05, .03, .03, x, 1.04, d / 2 - .22, FM.black, 16);
+    });
+  },
+  riser(g, w, d, fu) {                                  // timber platform for the back row, carpeted, LED strip in the nosing, a step at the aisle end
+    const h = fu.h || .38;
+    fbox(g, w, h - .012, d, 0, 0, 0, FM.dark);
+    fbox(g, w, .012, d, 0, h - .012, 0, FM.carpet);
+    fbox(g, w, .02, .012, 0, h - .05, -d / 2 - .006, FM.ledStrip);                   // front nosing light
+    if (fu.step) { const [sz, sl] = fu.step; fbox(g, .3, h / 2, sl, w / 2 + .15, 0, sz, FM.dark); fbox(g, .3, .012, sl, w / 2 + .15, h / 2, sz, FM.carpet);
+      fbox(g, .012, .02, sl, w / 2 + .306, h / 2 - .04, sz, FM.ledStrip); }
+  },
+  avconsole(g, w, d, fu) {                              // low AV console under the screen: UST laser projector, Sonos Arc Ultra, Sub 4 beside; 100" ALR screen on the wall
+    const H = .42;
+    fbox(g, w, .06, d - .04, 0, 0, 0, FM.black);
+    fbox(g, w, H - .06, d, 0, .06, 0, FM.walnut, .01);
+    doorsFront(g, w, H - .1, .08, d / 2, Math.max(2, Math.round(w / .6)), FM.walnutDark || FM.walnut, null);
+    fbox(g, .55, .13, .36, 0, H, -d / 2 + .2, FM.projector, .02);                    // UST projector, lens at the wall end
+    fbox(g, .44, .02, .06, 0, H + .13, -d / 2 + .05, FM.black);
+    fbox(g, 1.18, .075, .11, 0, H, d / 2 - .07, FM.speaker, .03);                    // Arc Ultra soundbar
+    fbox(g, .4, .39, .4, w / 2 + .3, 0, 0, FM.speakerGloss, .05);                    // Sub 4
+    // 100" 16:9 ALR (ceiling light rejecting) screen, 2214 x 1245 image, thin black frame, bottom at 750
+    const sw = 2.214, sh = 1.245, sy = .9, sz = -d / 2 + .02;   // bottom at 900 so the back row sees over the front row
+    fbox(g, sw + .06, sh + .06, .03, 0, sy - .03, sz, FM.black);
+    const scr = fbox(g, sw, sh, .005, 0, sy, sz + .016, FM.screen);
+    hot(g, "projector", 0, H + .12, -d / 2 + .3, { sw, sh, sy, sz: sz + .02 });
+  },
+
   armchair(g, w, d) { sofaModel(g, w, d, true); },
   coffee(g, w, d) {
     fbox(g, w, .04, d, 0, .38, 0, FM.oak, .015);
@@ -425,10 +482,72 @@ const FURN = {
     for (let y = .12; y < 2.1; y += .38) fbox(g, w - .04, .025, d, 0, y, 0, FM.oak);
     for (let i = 0; i < Math.floor(w / .25); i++) fbox(g, .12, .2 + (i % 3) * .05, .12, -w / 2 + .15 + i * .25, .88, 0, [FM.ceramic, FM.fabric2, FM.steel][i % 3]); // jars
   },
-  wardrobe(g, w, d) {
-    fbox(g, w, 2.4, d - .02, 0, 0, -.01, FM.carcass);
-    const n = Math.max(2, Math.round(w / .55));
-    doorsFront(g, w, 2.38, .01, d / 2 - .01, n, FM.white, 1.05);
+  wardrobe(g, w, d, fu) {                               // built-in robe (DEC-071): fills its recess floor to ceiling, doors in the
+    const H = fu.h || 2.4, dw = fu.door_w || w, dc = fu.door_c || 0;   // opening, bays lined up with the leaves, fitted inside
+    const ci = Math.min(.62, d - .06), zb = -d / 2, zi = zb + ci, zd = d / 2 - .02, t = .018;
+    const leaves = fu.leaves || Math.max(2, Math.round(dw / .6)), slide = fu.doors === "sliding", lw = dw / leaves;
+    const e0 = dc - dw / 2, e1 = dc + dw / 2;
+    // carcass: back, ends, base, ceiling panel, and white linings in the reveal between the carcass and the doors
+    fbox(g, w, H, .012, 0, 0, zb + .006, FM.carcass);
+    [-1, 1].forEach(s => fbox(g, t, H, ci, s * (w / 2 - t / 2), 0, zb + ci / 2, FM.carcass));
+    fbox(g, w, .09, ci, 0, 0, zb + ci / 2, FM.black);                                           // kick
+    fbox(g, w, t, ci, 0, .09, zb + ci / 2, FM.carcass);
+    if (zd - zi > .03) [e0, e1].forEach((x, k) => fbox(g, .012, H, zd - zi, x + (k ? -.006 : .006), 0, (zi + zd) / 2, FM.white));
+    // bays: dividers at the leaf edges inside the opening, the end bays run on into the corners behind the returns
+    const cuts = [-w / 2]; for (let i = 1; i < leaves; i++) cuts.push(e0 + lw * i); cuts.push(w / 2);
+    if (slide && leaves === 2 && dw > 1.6) cuts.splice(1, 1, e0 + dw / 3, e0 + 2 * dw / 3);     // sliding pair: three bays behind
+    const nb = cuts.length - 1;
+    const plan = nb === 2 ? ["double", "long"] : nb === 3 ? ["double", "drawers", "long"] : ["double", "drawers", "long", "shelves"];
+    for (let i = 0; i < nb; i++) {
+      const a = cuts[i] + (i ? t / 2 : t), b = cuts[i + 1] - (i < nb - 1 ? t / 2 : t), cx = (a + b) / 2, iw = b - a, zc = zb + ci / 2, dd = ci - .03;
+      if (i) fbox(g, t, H - .11, ci, cuts[i], .11, zc, FM.carcass);
+      const kind = plan[Math.min(i, plan.length - 1)] === "shelves" || nb > 4 ? ["double", "drawers", "long", "shelves"][i % 4] : plan[i];
+      fbox(g, iw, t, ci, cx, 2.1, zc, FM.carcass);                                             // top shelf
+      if (H > 2.45) fbox(g, iw, t, ci, cx, 2.4, zc, FM.carcass);                                 // storage shelf above
+      fbox(g, iw - .02, .008, .012, cx, 2.09, zi - .02, FM.led);                                 // LED strip under the top shelf
+      folded(g, cx - iw * .2, 2.12, zc, iw * .32, dd * .7, i * 7); folded(g, cx + iw * .22, 2.12, zc, iw * .3, dd * .7, i * 7 + 3);
+      if (H > 2.45) for (let x = a + .04; x + .3 < b; x += .34) fbox(g, .3, .22, dd * .8, x + .15, 2.42, zc, FM.oak, .01);   // storage boxes
+      const rail = y => { const r = fcyl(g, .012, .012, iw, cx, y, zc, FM.chrome, 8); r.rotation.z = Math.PI / 2; r.position.y = y; };
+      const hang = (y, len, sd) => { const gg = new THREE.Group(); gg.position.z = zc; g.add(gg); garments(gg, a, b, y, len, dd * .78, sd); };
+      if (kind === "double") { rail(1.98); rail(1.0); hang(1.98, .85, i * 11); hang(1.0, .7, i * 11 + 5); }
+      else if (kind === "long") {
+        rail(1.98); hang(1.98, 1.35, i * 11 + 2);
+        fbox(g, iw, t, ci, cx, .3, zc, FM.carcass);                                             // shoe shelf
+        for (let x = a + .06, s = 0; x + .08 < b; x += .12, s++) fbox(g, .09, .1, .26, x + .04, .32, zc, new THREE.MeshStandardMaterial({ color: CLOTHES[(s * 3 + i) % CLOTHES.length], roughness: .6 }), .02);
+      } else if (kind === "drawers") {
+        for (let k = 0; k < 4; k++) {                                                           // four drawers, then shelves
+          fbox(g, iw - .006, .19, .018, cx, .11 + k * .2, zi - .01, FM.white);
+          fbox(g, iw * .4, .012, .015, cx, .11 + k * .2 + .15, zi + .006, FM.steel);
+        }
+        fbox(g, iw, t, ci, cx, .92, zc, FM.carcass);
+        [1.3, 1.7].forEach((y, k) => { fbox(g, iw, t, ci, cx, y, zc, FM.carcass); folded(g, cx - iw * .2, y + t, zc, iw * .32, dd * .7, i * 5 + k); folded(g, cx + iw * .2, y + t, zc, iw * .32, dd * .7, i * 5 + k + 2); });
+        folded(g, cx, .92 + t, zc, iw * .5, dd * .7, i * 3);
+      } else {                                                                                   // adjustable shelves
+        for (let y = .45, k = 0; y < 2.0; y += .36, k++) { fbox(g, iw, t, ci, cx, y, zc, FM.carcass); folded(g, cx, y + t, zc, iw * .55, dd * .7, i * 9 + k); }
+      }
+    }
+    // doors: one leaf per bay inside the opening, floor to ceiling; hinged pivot at their outer edges, sliders run on two tracks
+    const leafs = [], lh = H - .012;
+    for (let i = 0; i < leaves; i++) {
+      const p = new THREE.Group(); g.add(p);
+      if (slide) {
+        const back = i % 2 === 0, z = back ? zd - .045 : zd, x = e0 + lw * (i + .5);
+        p.position.set(x, 0, z); fbox(p, lw + (i < leaves - 1 ? .02 : 0), lh, t, 0, .006, 0, FM.white);
+        fbox(p, .02, .16, .006, (i % 2 ? -1 : 1) * (lw / 2 - .06), .95, t / 2 + .003, FM.steel);   // flush pull
+        let dx = 0;                                                     // open: a front leaf slides over its neighbour,
+        if (leaves === 2) dx = i === 0 ? lw : 0;                        // or the back one slides behind the front one
+        else if (!back) dx = -lw;
+        leafs.push({ p, k: "x", shut: x, open: x + dx });
+      } else {
+        const left = i < leaves / 2 || (leaves % 2 && i === Math.floor(leaves / 2) && false), hx = left ? e0 + lw * i : e0 + lw * (i + 1);
+        p.position.set(hx, 0, zd); const s = left ? 1 : -1;
+        fbox(p, lw - .004, lh, t, s * lw / 2, .006, 0, FM.white);
+        fbox(p, .014, .45, .022, s * (lw - .05), .8, t / 2 + .01, FM.steel);                      // bar handle near the free edge
+        leafs.push({ p, k: "r", shut: 0, open: left ? -1.75 : 1.75 });
+      }
+    }
+    if (slide) [[zd - .045], [zd]].forEach(([z]) => fbox(g, dw, .03, .05, dc, H - .03, z, FM.steel));   // top track
+    hot(g, "robe", dc, 1.1, d / 2 + .05, { leaves: leafs, f: 0 });
   },
   robe(g, w, d) {                                                                   // walk-in robe: open hanging and shelves
     [-1, 0, 1].forEach(s => fbox(g, .02, 2.4, d, s * (w / 2 - .01), 0, 0, FM.carcass));
@@ -594,6 +713,7 @@ Object.assign(FURN, {
   },
   wic(g, w, d, fu) {                                    // walk-in robe joinery: dark timber, tinted glass doors, LED edges
     const style = fu.style || "hang", H = style === "drawers" ? .85 : 2.4;
+    const glassLeaves = [];
     const n = Math.max(1, Math.round(w / (style === "drawers" ? .5 : .78))), bw = w / n, t = .025;
     fbox(g, w, H, .015, 0, 0, -d / 2 + .0075, FM.robeWood);                               // back
     fbox(g, w, .07, d - .02, 0, 0, 0, FM.black);                                           // plinth
@@ -630,11 +750,15 @@ Object.assign(FURN, {
           else folded(g, cx, y, 0, iw * .6, d * .7, i * 5 + k);
         }
       }
-      // tinted glass door with a slim timber frame, LED strip down both inside edges
-      fbox(g, iw - .008, H - (drawers ? .86 : .1), .006, cx, drawers ? .82 : .08, d / 2 - .004, FM.robeGlass);
+      // tinted glass door, LED strip down both inside edges; hinged on the bay's outer edge so pairs open from the middle
       [-1, 1].forEach(s => fbox(g, .012, H - (drawers ? .9 : .14), .012, cx + s * (iw / 2 - .015), drawers ? .84 : .1, d / 2 - .03, FM.led));
-      fbox(g, .012, .35, .02, cx + (i % 2 ? -1 : 1) * (iw / 2 - .05), 1.25, d / 2 + .006, FM.brass);
+      const left = i % 2 === 0, p = new THREE.Group(); p.position.set(left ? x0 + .004 : x1 - .004, 0, d / 2 - .004); g.add(p);
+      const sl = left ? 1 : -1, lw = iw - .008;
+      fbox(p, lw, H - (drawers ? .86 : .1), .006, sl * lw / 2, drawers ? .82 : .08, 0, FM.robeGlass);
+      fbox(p, .012, .35, .02, sl * (lw - .045), 1.25, .01, FM.brass);
+      glassLeaves.push({ p, k: "r", shut: 0, open: left ? -1.6 : 1.6 });
     }
+    if (glassLeaves.length) hot(g, "glassrobe", 0, 1.1, d / 2 + .05, { leaves: glassLeaves, f: 0 });   // opens with E like the robes
     if (style === "drawers") {                                                            // top, with a tray and a lamp
       fbox(g, w + .01, .03, d, 0, H, 0, FM.robeFront);
       fbox(g, .35, .03, .22, -w * .2, H + .03, 0, FM.black, .01);
@@ -1076,7 +1200,7 @@ function furnitureModel(fu, y, ceil) {
   const keep = { white: FM.white, carcass: FM.carcass, steel: FM.steel };
   if (sage) Object.assign(FM, { white: FM.sage, carcass: FM.sageCarcass, steel: FM.black });
   try { (FURN[fu.k] || FURN.block)(g, fu.w, fu.d, Object.assign({ ceil }, fu)); } finally { if (sage) Object.assign(FM, keep); }
-  g.position.set(fu.x, y + .002, fu.z); g.rotation.y = -fu.r;
+  g.position.set(fu.x, y + .002 + (fu.lift || 0), fu.z); g.rotation.y = -fu.r;          // lift: sits on a platform (theatre riser)
   g.userData.kind = fu.k;
   return g;
 }
@@ -1527,7 +1651,7 @@ function move(dt) {
 }
 
 // keyboard + mouse (desktop)
-addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyU") toggleFurn(); if (e.code === "KeyN") setNight(!night); if (e.code === "KeyL" && night && (fit || edb)) toggleLux(); if (e.code === "KeyE" && edb) toggleEl(); });
+addEventListener("keydown", e => { keys[e.code] = true; if (e.code === "KeyM") toggleTape(); if (e.code === "KeyX") toggleDims(); if (e.code === "KeyF" && fit) toggleFit(); if (e.code === "KeyU") toggleFurn(); if (e.code === "KeyN") setNight(!night); if (e.code === "KeyL" && night && (fit || edb)) toggleLux(); if (e.code === "KeyE" && edb && !actCur) toggleEl(); });   // E uses the thing in front of you first
 addEventListener("keyup", e => { keys[e.code] = false; });
 renderer.domElement.addEventListener("click", e => {
   if (isTouch) return;
@@ -2242,7 +2366,12 @@ addEventListener("resize", () => {
 
 // ---------- internal stair: treads, walls with a recessed LED handrail, and walking up / down it ----------
 const stairRails = [];                                   // [x0, y0, x1, y1, z, side] for the lux / night lights
-function stairHeight(x, z) {                             // absolute floor height on the stair, or null if not on it
+function stairHeight(x, z) {                             // absolute floor height on the stair (or theatre riser), or null if not on it
+  if (camera.position.y < plan.levels.upper.floor + .2) for (const f of plan.levels.lower.furniture || []) {
+    if (f.k !== "riser") continue; const h = f.h || .38;
+    if (Math.abs(x - f.x) < f.w / 2 && Math.abs(z - f.z) < f.d / 2) return plan.levels.lower.floor + h;
+    if (f.step && x >= f.x + f.w / 2 && x < f.x + f.w / 2 + .3 && Math.abs(z - (f.z + f.step[0])) < f.step[1] / 2) return plan.levels.lower.floor + h / 2;
+  }
   const S = plan.stairs; if (!S) return null;
   const { x_w, x_l, x_e, z_n, z_s, treads: n, risers } = S, R = (S.top - S.bottom) / risers, g = (x_l - x_w) / n;
   if (x < x_w || x > x_e || z < z_n || z > z_s) return null;
@@ -2261,6 +2390,81 @@ function railMesh(G, xa, ya, xb, yb, z, face) {          // a recessed handrail 
   mk(.012, .006, .022, FM.led, .004);                  // LED strip in the top of the slot
   mk(.03, .004, -.012, FM.walnut, .005);               // timber grip at the back of the slot
 }
+
+// ---------- roof (DEC-070): hipped main roof, master-wing roof, verandahs, meeting the cathedral cross gable ----------
+// plan.roof.parts: each is a hip / lean-to over a rectangle; h = base + k * (distance in from its sloped edges), capped.
+// The roof is the highest part at each point (that makes the hips and valleys); the cross gable is drawn by the vault.
+let roofGroup = null, roofGable = null, roofOn = true;
+function roofParts() { return (plan.roof && plan.roof.parts) || []; }
+function roofPartH(P, x, z) {
+  const [x0, z0, x1, z1] = P.rect, o = P.over || 0, e = P.edges;
+  const din = { w: x - x0, e: x1 - x, n: z - z0, s: z1 - z };
+  let sd = Infinity;
+  for (const k of "nsew") {
+    if (e.includes(k)) { if (din[k] < -o) return null; sd = Math.min(sd, din[k]); }
+    else if (din[k] < 0) return null;
+  }
+  let h = P.base + P.k * sd; if (P.cap != null) h = Math.min(h, P.cap); return h;
+}
+function roofTop(x, z, noVault) { let best = null, who = null; for (const P of roofParts()) { if (noVault && P.drawn_by_vault) continue; const h = roofPartH(P, x, z); if (h != null && (best == null || h > best)) { best = h; who = P; } } return best == null ? null : { h: best, P: who }; }
+function buildRoof() {
+  if (!plan.roof) return;
+  roofGroup = new THREE.Group(); scene.add(roofGroup);   // own group: shown with the upper floor, and in Build from the roof stage
+  const S = .1, xs = [], zs = [];
+  let X0 = Infinity, Z0 = Infinity, X1 = -Infinity, Z1 = -Infinity;
+  roofParts().forEach(P => { const o = P.over || 0; X0 = Math.min(X0, P.rect[0] - o); Z0 = Math.min(Z0, P.rect[1] - o); X1 = Math.max(X1, P.rect[2] + o); Z1 = Math.max(Z1, P.rect[3] + o); });
+  const nx = Math.ceil((X1 - X0) / S), nz = Math.ceil((Z1 - Z0) / S);
+  const top = [], bot = [], side = [];
+  const H = (i, j) => roofTop(X0 + i * S, Z0 + j * S, true);
+  // a cell is roofed by the hips / verandahs unless the cross gable stands clearly above it there (then the gable's own
+  // roof covers it); the 0.25 m overlap tucks the hip roof just under the gable so no gap shows along the valley
+  const cell = (i, j) => { const x = X0 + (i + .5) * S, z = Z0 + (j + .5) * S, r = roofTop(x, z, true); if (!r) return null;
+    const all = roofTop(x, z); return all.P.drawn_by_vault && all.h - r.h > .25 ? null : r; };
+  const anyRoof = (i, j) => !!roofTop(X0 + (i + .5) * S, Z0 + (j + .5) * S);
+  const gab = [];                                                       // the cross gable's roof, for Build mode (the vault
+  const live = []; for (let i = 0; i < nx; i++) { live[i] = []; for (let j = 0; j < nz; j++) live[i][j] = !!cell(i, j); }
+  const hv = (i, j) => { const r = H(i, j); if (r) return r.h; // corner outside every part: borrow a neighbour's height
+    for (const [a, b] of [[i - 1, j], [i, j - 1], [i - 1, j - 1], [i + 1, j], [i, j + 1]]) { const q = H(a, b); if (q) return q.h; } return 3; };
+  const HC = []; for (let i = 0; i <= nx; i++) { HC[i] = []; for (let j = 0; j <= nz; j++) HC[i][j] = hv(i, j); }
+  const HA = []; for (let i = 0; i <= nx; i++) { HA[i] = []; for (let j = 0; j <= nz; j++) { const r = roofTop(X0 + i * S, Z0 + j * S); HA[i][j] = r ? r.h : hv(i, j); } }
+  const T = .2;                                                        // roof build-up seen at the edges
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    if (!live[i][j]) continue;
+    const xa = X0 + i * S, xb = xa + S, za = Z0 + j * S, zb = za + S;
+    const a = [xa, HC[i][j], za], b = [xb, HC[i + 1][j], za], c = [xb, HC[i + 1][j + 1], zb], d = [xa, HC[i][j + 1], zb];
+    top.push(...a, ...d, ...c, ...a, ...c, ...b);
+    const dn = p => [p[0], p[1] - T, p[2]];
+    bot.push(...dn(a), ...dn(b), ...dn(c), ...dn(a), ...dn(c), ...dn(d));
+    const edge = (p, q, ni, nj) => { if (ni >= 0 && nj >= 0 && ni < nx && nj < nz && (live[ni][nj] || anyRoof(ni, nj))) return;
+      side.push(...p, ...q, ...dn(q), ...p, ...dn(q), ...dn(p)); };
+    edge(d, a, i - 1, j); edge(b, c, i + 1, j); edge(a, b, i, j - 1); edge(c, d, i, j + 1);
+  }
+  const mk = (arr, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; roofGroup.add(m); return m; };
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {           // itself is part of the hidden upper floor there)
+    if (live[i][j]) continue; const r = roofTop(X0 + (i + .5) * S, Z0 + (j + .5) * S); if (!r || !r.P.drawn_by_vault) continue;
+    const xa = X0 + i * S, xb = xa + S, za = Z0 + j * S, zb = za + S;
+    gab.push(xa, HA[i][j], za, xa, HA[i][j + 1], zb, xb, HA[i + 1][j + 1], zb, xa, HA[i][j], za, xb, HA[i + 1][j + 1], zb, xb, HA[i + 1][j], za);
+  }
+  mk(top, FM.roofOut);
+  roofGable = mk(gab, FM.roofOut); roofGable.material = (FM.roofOut).clone(); roofGable.material.side = THREE.DoubleSide;
+  mk(bot, FM.soffit || new THREE.MeshStandardMaterial({ color: 0xe8e6e1, roughness: .9 }));
+  mk(side, FM.fascia || new THREE.MeshStandardMaterial({ color: 0x24272b, roughness: .6 }));
+  roofGroup.userData.roof = true;
+}
+function toggleRoof() { roofOn = !roofOn; document.getElementById("bRoof").classList.toggle("on", roofOn); }
+function roofVisible() {                                   // on with the upper floor; Roof button / O hides it
+  if (!roofOn) return false;
+  if (bdOn) {                                            // Build: the roof goes on at its stage, then lifts off so the linings
+    const i = bdStages.findIndex(s => s.id === "roof"); if (i < 0) return false;   // can be watched, and is back on at the end
+    const r = bdStages[i], nx = bdStages[i + 1];
+    return (bdP >= r.start && (!nx || bdP < nx.start)) || bdP >= bdParts.length;
+  }
+  return groups.upper.visible;                             // hide it with the Roof button (key O) to look down into the rooms
+}
+document.getElementById("bRoof").onclick = toggleRoof;
+addEventListener("keydown", e => { if (e.code === "KeyO" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) toggleRoof(); });
+
 let stairG = null;
 function buildStairs() {
   const S = plan.stairs; if (!S) return;
@@ -2771,6 +2975,14 @@ const waterLineMat = new THREE.LineBasicMaterial({ color: 0xd6ecff, transparent:
 const splashMat = new THREE.MeshBasicMaterial({ color: 0xe8f5ff, transparent: true, opacity: .45, depthWrite: false, side: THREE.DoubleSide });
 function makeFx(a) {
   const H = a.userData.hot, fx = new THREE.Group(); fx.userData.fx = true; a.add(fx);
+  if (H.kind === "projector") {                // the screen lights up with a moving picture, and the room picks up its glow
+    const cv = document.createElement("canvas"); cv.width = 512; cv.height = 288; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const img = new THREE.Mesh(new THREE.PlaneGeometry(H.sw, H.sh), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    const a = fx.parent; img.position.set(0, H.sy + H.sh / 2 - a.position.y, H.sz - a.position.z + .004); fx.add(img);
+    const pl = new THREE.PointLight(0x9fc4ff, 0, 6, 2); pl.position.set(0, H.sy + H.sh / 2 - a.position.y, H.sz - a.position.z + 1.2); fx.add(pl);
+    fx.userData.movie = { cv, tex, pl, t0: performance.now(), last: 0 };
+    return fx;
+  }
   if (H.kind === "hood") {                     // rangehood: lights on the cooktop and fan noise
     const sl = new THREE.SpotLight(0xfff0d8, night ? 6 : 3, 2.2, .9, .6, 1.5); sl.position.set(0, .03, -.2); sl.target.position.set(0, -1, -.2);
     fx.add(sl); fx.add(sl.target);
@@ -2823,11 +3035,13 @@ function collectHots(now) {
 }
 const ACT_TXT = { fire: ["Light the fire", "Put the fire out"], tap: ["Turn the tap on", "Turn the tap off"],
   shower: ["Turn the shower on", "Turn the shower off"], bath: ["Run the bath", "Turn the bath off"],
-  dishwasher: ["Start the dishwasher", "Stop the dishwasher"], hood: ["Turn the rangehood on", "Turn the rangehood off"] };
+  dishwasher: ["Start the dishwasher", "Stop the dishwasher"], hood: ["Turn the rangehood on", "Turn the rangehood off"],
+  projector: ["Start the movie", "Stop the movie"], robe: ["Open the wardrobe", "Close the wardrobe"],
+  glassrobe: ["Open the glass doors", "Close the glass doors"] };
 function actToggle(a) {
   if (!a) return;
   const H = a.userData.hot; H.on = !H.on;
-  if (H.on && !a.userData.fx) a.userData.fx = makeFx(a);
+  if (H.on && !a.userData.fx && !H.leaves) a.userData.fx = makeFx(a);
   if (a.userData.fx) a.userData.fx.visible = H.on;
   audioKick(); actShow();
 }
@@ -2873,14 +3087,19 @@ function actTick(dt, now) {
     if (!shown) { if (H.on) { H.on = false; if (a.userData.fx) a.userData.fx.visible = false; } continue; }
     a.getWorldPosition(_wp);
     const dx = _wp.x - camera.position.x, dz = _wp.z - camera.position.z, dy = _wp.y - camera.position.y, d = Math.hypot(dx, dz);
-    if (H.on) { const v = Math.max(0, 1 - Math.hypot(d, dy) / 7); if (H.kind === "fire") fireV += v; else waterV += v * (H.kind === "tap" ? .6 : H.kind === "dishwasher" ? .25 : H.kind === "hood" ? .45 : 1); }
+    if (H.on && !H.leaves) { const v = Math.max(0, 1 - Math.hypot(d, dy) / 7); if (H.kind === "fire") fireV += v; else waterV += v * (H.kind === "tap" ? .6 : H.kind === "dishwasher" ? .25 : H.kind === "hood" ? .45 : 1); }
     if (mode !== "walk") continue;
-    const reach = H.kind === "fire" || H.kind === "shower" ? 2.6 : 1.9;
+    const reach = H.kind === "fire" || H.kind === "shower" ? 2.6 : H.kind === "projector" ? 4.5 : 1.9;
     if (d > reach || dy < -1.9 || dy > 1.4) continue;
     const ang = Math.acos(Math.max(-1, Math.min(1, (dx * _fw.x + dz * _fw.z) / (d || 1))));
     if (d > .7 && ang > 1.0) continue;
     const s = d * (1 + ang); if (s < bs) { bs = s; best = a; }
     // animate the running ones
+  }
+  for (const a of hots) {                        // wardrobe doors swing / slide towards open or shut (eased)
+    const H = a.userData.hot; if (!H.leaves) continue;
+    const f = H.f = Math.max(0, Math.min(1, H.f + (H.on ? 1 : -1) * dt * 1.4)), e = f * f * (3 - 2 * f);
+    H.leaves.forEach(L => { const v = L.shut + (L.open - L.shut) * e; if (L.k === "r") L.p.rotation.y = v; else L.p.position.x = v; });
   }
   for (const a of hots) {
     const H = a.userData.hot, fx = a.userData.fx; if (!H.on || !fx) continue;
@@ -2891,6 +3110,20 @@ function actTick(dt, now) {
       fx.userData.light.intensity = (night ? 5 : 2.2) * (.8 + .2 * Math.sin(now * 13) * Math.sin(now * 7.3 + 1));
     }
     if (fx.userData.stream) fx.userData.stream.tex.offset.y += dt * 4;
+    if (fx.userData.movie) {                     // a sunrise over the hills with drifting clouds, ~20 fps
+      const Mv = fx.userData.movie, ms = performance.now();
+      if (ms - Mv.last > 50) { Mv.last = ms; const c = Mv.cv.getContext("2d"), T = (ms - Mv.t0) / 1000, W = 512, Hh = 288;
+        const sky = c.createLinearGradient(0, 0, 0, Hh); const k = (Math.sin(T * .08) + 1) / 2;
+        sky.addColorStop(0, `rgb(${20 + 60 * k},${40 + 90 * k},${90 + 120 * k})`); sky.addColorStop(1, `rgb(${240},${150 + 60 * k},${90 + 60 * k})`);
+        c.fillStyle = sky; c.fillRect(0, 0, W, Hh);
+        c.fillStyle = "rgba(255,236,170,.95)"; c.beginPath(); c.arc(W * .62, Hh * (.75 - .35 * k), 34, 0, Math.PI * 2); c.fill();
+        c.fillStyle = "rgba(255,255,255,.55)"; for (let i = 0; i < 6; i++) { const x = ((i * 97 + T * 12 * (1 + i % 3)) % (W + 160)) - 80, y = 40 + (i * 37) % 90; c.beginPath(); c.ellipse(x, y, 60, 16, 0, 0, Math.PI * 2); c.fill(); }
+        [["#2f4a3a", .72, .9], ["#1f3328", .8, 1.6], ["#13221a", .9, 2.3]].forEach(([col, base, f]) => { c.fillStyle = col; c.beginPath(); c.moveTo(0, Hh);
+          for (let x = 0; x <= W; x += 8) c.lineTo(x, Hh * base - 26 * Math.sin(x / 70 * f + T * .05 * f) - 12 * Math.sin(x / 23 + f));
+          c.lineTo(W, Hh); c.fill(); });
+        if (T < 6) { c.fillStyle = `rgba(255,255,255,${Math.min(1, 3 - Math.abs(T - 3))})`; c.font = "bold 30px system-ui, sans-serif"; c.textAlign = "center"; c.fillText("Feature presentation", W / 2, Hh / 2); }
+        Mv.tex.needsUpdate = true; Mv.pl.intensity = (night ? 2.5 : 1.2) * (.85 + .15 * k); }
+    }
     if (fx.userData.dw) {
       const D = fx.userData.dw, left = Math.max(0, 88 * 60 - (performance.now() - D.t0) / 1000 * 30), txt = `${Math.floor(left / 3600)}:${String(Math.floor(left / 60) % 60).padStart(2, "0")}`;
       if (txt !== D.last) { D.last = txt; const c = D.cv.getContext("2d"); c.clearRect(0, 0, 256, 64); c.fillStyle = "#5cc0ff"; c.font = "bold 44px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(txt, 128, 34); D.tex.needsUpdate = true; }
@@ -3035,7 +3268,7 @@ function bdUI() {
       <span style="flex:1"></span><button id="bdCL">Cut list</button><button id="bdX" title="Back to the finished house">✕</button></div>
     <input id="bdR" type="range" min="0" max="${bdParts.length}" step="1" value="${bdP}">
     <div class="stages">${bdStages.map((s, i) => `<div data-i="${i}" class="${i === si ? "cur" : i < si ? "done" : ""}">${i < si ? "✓" : i === si ? "▸" : "·"} ${esc(s.name)}</div>`).join("")}</div>
-    <div class="foot">Indicative, from the concept plans: foundations, retaining, bracing, lintels and the floor structure come from the engineer's and designer's drawings. Roof not modelled yet.</div>`;
+    <div class="foot">Indicative, from the concept plans: foundations, retaining, bracing, lintels and the floor structure come from the engineer's and designer's drawings. The roof is the concept roof (DEC-070).</div>`;
   const $ = id => bdEl.querySelector(id);
   $("#bdPl").onclick = () => { if (bdP >= bdParts.length) bdSeek(0); bdPlay = !bdPlay; bdTarget = null; bdUI(); };
   $("#bdNs").onclick = () => { const n = bdSteps.find(s => s.at > bdP + 1e-6); bdTarget = n ? n.at : bdParts.length; bdPlay = true; bdUI(); };
@@ -3103,6 +3336,7 @@ function loop() {
   bdTick(dt);
   if (bdOn) { groups.upper.visible = groups.lower.visible = false; elDims.visible = false;
     if (stairG) { const j = bdStages.find(s => s.id === "joinery"); stairG.visible = !!j && bdP >= j.start; } }   // the stair goes in with the joinery
+  if (roofGroup) { roofGroup.visible = roofVisible(); if (roofGable) roofGable.visible = bdOn; }
   ceilingParts.forEach(c => c.visible = mode === "walk");   // ceilings only inside; the overview looks down into the rooms
   const c = document.getElementById("compass");
   const ang = mode === "walk" ? yaw : Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
@@ -3116,7 +3350,7 @@ function loop() {
 }
 
 fetch("plan.json").then(r => r.json()).then(j => {
-  plan = j; build(); buildStairs(); buildPlanDims(); setOrbit(); showLevel("both");
+  plan = j; build(); buildStairs(); buildRoof(); buildPlanDims(); setOrbit(); showLevel("both");
   hint.innerHTML = "<b>House walkthrough</b><br>Concept plans - not for construction<br><span style='color:#9aa5ad'>Tap <b>Walk</b> to go inside" + (isTouch ? "" : " · WASD to move around") + "</span>";
   setTimeout(() => hint.style.display = "none", 3500);
   fetch("fittings.json").then(r => r.ok ? r.json() : null).then(f => { if (f) { fit = f; buildFittings(); } }).catch(() => {});
