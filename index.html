@@ -1309,7 +1309,8 @@ function build() {
       o.level = name;
     });
     // porch piers run from the ground up to the upper top plate
-    if (name === "upper") L.columns.forEach(c => extrude(c, [], plan.levels.lower.floor, top, M.pier, G));
+    // (they stop under the verandah beams when the roof is modelled, DEC-070)
+    if (name === "upper") L.columns.forEach(c => extrude(c, [], plan.levels.lower.floor, (plan.roof && plan.roof.post_top) || top, M.pier, G));
     // furniture from the concept drawings (each piece modelled from its kind, size and facing)
     G.add(furnGroups[name]);
     (L.furniture || []).forEach(fu => furnGroups[name].add(furnitureModel(fu, f, L.top - L.floor)));
@@ -2450,6 +2451,16 @@ function buildRoof() {
   roofGable = mk(gab, FM.roofOut); roofGable.material = (FM.roofOut).clone(); roofGable.material.side = THREE.DoubleSide;
   mk(bot, FM.soffit || new THREE.MeshStandardMaterial({ color: 0xe8e6e1, roughness: .9 }));
   mk(side, FM.fascia || new THREE.MeshStandardMaterial({ color: 0x24272b, roughness: .6 }));
+  // 240 x 90 verandah beams round the post lines, carrying the roof (the posts stop under them)
+  const cols = (plan.levels.upper.columns || []).map(c => [c.reduce((s, p) => s + p[0], 0) / c.length, c.reduce((s, p) => s + p[1], 0) / c.length]);
+  if (cols.length && plan.roof.beam) {
+    const [b0, b1] = plan.roof.beam, xs = cols.map(c => c[0]), zs = cols.map(c => c[1]);
+    const X0b = Math.min(...xs), X1b = Math.max(...xs), Z0b = Math.min(...zs), Z1b = Math.max(...zs), bw = .045, mb = FM.oak;
+    const beam = (x0, z0, x1, z1) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, b1 - b0, z1 - z0), mb);
+      m.position.set((x0 + x1) / 2, (b0 + b1) / 2, (z0 + z1) / 2); m.castShadow = true; roofGroup.add(m); };
+    [Z0b, Z1b].forEach(z => beam(X0b - bw, z - bw, X1b + bw, z + bw));
+    beam(X1b - bw, Z0b - bw, X1b + bw, Z1b + bw);   // east end; the west posts sit by the master wing, so no beam through it
+  }
   roofGroup.userData.roof = true;
 }
 function toggleRoof() { roofOn = !roofOn; document.getElementById("bRoof").classList.toggle("on", roofOn); }
